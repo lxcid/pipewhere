@@ -85,6 +85,27 @@ A publication created with a key waits as `awaiting_approval`. It goes out only 
 
 Stop the stack with `docker compose down`. Your data stays in Docker volumes; `docker compose down --volumes` deletes it.
 
+## Connect an agent
+
+`apps/mcp` is an MCP server that your agent starts on your machine and talks to over stdio. It calls API with an organization's key, like any other client, so the stack must be running. Run `pnpm install` once, create a key as above, then add the server to your agent. For Claude Code:
+
+```sh
+claude mcp add pipewhere \
+  -e PIPEWHERE_API_KEY=... \
+  -e PIPEWHERE_ORGANIZATION_ID=org_... \
+  -e PIPEWHERE_AUTH_URL=http://localhost:3001 \
+  -e PIPEWHERE_API_URL=http://localhost:3002 \
+  -- node "$PWD/apps/mcp/src/server.ts"
+```
+
+Run it from this checkout, so `$PWD` names it. The agent gets four tools:
+
+- `list_channels`: the organization's channels and whether each can publish.
+- `create_publication`: one post to one channel, now or at a set time. It waits for a member's approval in Web, like any publication made with a key. The agent must send its own `idempotency_key`, and the same one when it repeats the call, so a retry never creates a second publication.
+- `list_publications` and `get_publication`: each publication's state, and its attempts with the reason any attempt failed.
+
+The server exchanges the key for a token on every tool call. Revoking the key in Web therefore stops the agent at its next call.
+
 ## Change Worker
 
 An invocation in flight resumes on the new code when Worker's registration is forced, which every start of the stack does. This is safe only while a run's journal keeps its shape, so:
@@ -103,6 +124,8 @@ pnpm --filter @pipewhere/auth test:db   # starts the server on port 5433
 pnpm --filter @pipewhere/auth test
 pnpm --filter @pipewhere/auth typecheck
 pnpm --filter @pipewhere/web typecheck
+pnpm --filter @pipewhere/mcp test
+pnpm --filter @pipewhere/mcp typecheck
 cargo test -p pipewhere-api
 cargo test -p pipewhere-worker
 cargo clippy --workspace --all-targets -- -D warnings
