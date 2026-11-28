@@ -46,8 +46,8 @@ These were seen on the builder's machine, macOS on Darwin 27:
 
 ### Verified
 
-- `pnpm --filter @pipewhere/mcp test`: 17 tests pass.
-- 3 of them test `readEnv`: every variable read, a missing one refused, and a URL without an `http` scheme refused.
+- `pnpm --filter @pipewhere/mcp test`: 18 tests pass.
+- 4 of them test `readEnv`: every variable read, a missing one refused, a trailing slash dropped, and a URL without an `http` scheme refused.
 - The other 14 share one real server, started once as a child process over stdio, with the SDK's client, against a fake Auth and API on a local port. Each test resets the fake's routes and request log. They cover:
   - the organization's path and the issued token on each request;
   - the key and body sent unchanged on a create and its repeat, and no `planned_at` when the agent leaves it out;
@@ -60,13 +60,13 @@ These were seen on the builder's machine, macOS on Darwin 27:
   - `list_publications` passing its cursor.
 - Two mutations were caught: answering a 5xx as a refusal, and dropping the `Idempotency-Key` header.
 - `pnpm --filter @pipewhere/mcp typecheck`: clean.
-- Against the local Compose stack at `39f6078`, through the real server, a script used a throwaway organization with a key and a channel row inserted in PostgreSQL. It ran first at `f5c21d9`. It ran again after the round 1 review fixes, with a new key, and every answer below repeated, except two. The list then held both runs' publications, and the revocation check was not repeated:
+- Against the local Compose stack at `39f6078`, through the real server, a script used a throwaway organization with a key and a channel row inserted in PostgreSQL. It ran with the MCP code of `f5c21d9`, and again with that of `3cefdc8` and a new key. Both runs gave the answers below, except two. The second run's list held both runs' publications, and it did not repeat the revocation check:
   - The tools were listed, and `list_channels` returned the channel.
   - A create answered `awaiting_approval`. Its repeat with the same key returned the same publication id.
   - The same key with a different body answered `idempotency_key_reused (422)`. A short key answered `invalid_idempotency_key (400)`. An unknown channel answered `channel_not_found (422)`.
   - `get_publication` returned the publication with no attempts, an unknown id answered `not_found (404)`, and `list_publications` returned the one publication with a null cursor.
   - A wrong key answered Auth's `INVALID_API_KEY (401)`. At `f5c21d9`, after the key was revoked through Auth, the same running server's next call failed the same way.
-- That API refuses a token issued before its key was revoked is API's own test, `a_disabled_expired_or_deleted_key_is_unauthorized_while_its_token_is_valid` in `apps/api/tests/access.rs`. This PR does not depend on it, since every call exchanges the key again.
+- That API refuses a token issued before its key was revoked is API's own test, `a_disabled_expired_or_deleted_key_is_unauthorized_while_its_token_is_valid` in `apps/api/tests/access.rs`. Either that check or Auth's refusal to exchange the key stops the next call. The exchange runs first, so the agent sees Auth's refusal.
 
 ### Not verified
 
