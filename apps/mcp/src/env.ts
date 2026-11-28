@@ -20,7 +20,8 @@ function required(env: NodeJS.ProcessEnv, name: string): string {
   return value;
 }
 
-// fetch rejects any other scheme on every call, as a bare "fetch failed".
+// A URL without a scheme builds a request but fails at fetch, so every call
+// would read as unconfirmed and tell the agent to retry a setting that cannot work.
 function httpUrl(env: NodeJS.ProcessEnv, name: string): string {
   const value = required(env, name);
   if (!/^https?:\/\//.test(value)) {
