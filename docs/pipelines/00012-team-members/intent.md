@@ -1,5 +1,5 @@
 ---
-status: in-progress
+status: done
 ---
 
 # Intent 00012 — Inviting and managing an organization's members
