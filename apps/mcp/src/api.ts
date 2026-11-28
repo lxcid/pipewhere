@@ -10,13 +10,13 @@ export type Answer =
   | { kind: "refused"; status: number; code: string }
   | { kind: "unconfirmed"; reason: string };
 
-/** Auth issued no token, so nothing reached API. */
-export class TokenRefused extends Error {}
+/** The request never reached API: Auth issued no token, or it could not be built. */
+export class NotSent extends Error {}
 
 /**
- * Exchanges the organization's key for an access token. A fresh token for
- * each tool call means a revoked key stops the agent at its next call,
- * rather than when a cached token expires.
+ * Exchanges the organization's key for an access token. Exchanging on every
+ * call keeps no token state. API checks the key itself on each request, so a
+ * revoked key stops working either way.
  */
 export async function issueToken(env: McpEnv): Promise<string> {
   let response: Response;
@@ -26,12 +26,12 @@ export async function issueToken(env: McpEnv): Promise<string> {
       headers: { "x-api-key": env.apiKey },
     });
   } catch (caught) {
-    throw new TokenRefused(`Auth could not be reached: ${describe(caught)}.`);
+    throw new NotSent(`Auth could not be reached: ${describe(caught)}.`);
   }
   const body = await readObject(response);
   if (!response.ok || typeof body?.token !== "string") {
     const code = typeof body?.code === "string" ? body.code : "unknown";
-    throw new TokenRefused(`Auth did not issue a token for the key: ${code} (${response.status}).`);
+    throw new NotSent(`Auth did not issue a token for the key: ${code} (${response.status}).`);
   }
   return body.token;
 }
@@ -54,16 +54,20 @@ export async function callApi(
     authorization: `Bearer ${token}`,
   };
   if (request.body !== undefined) headers["content-type"] = "application/json";
+  // Building the request rejects a header fetch cannot encode, before anything is sent.
+  let built: Request;
+  try {
+    built = new Request(`${env.apiUrl}/v1/orgs/${encodeURIComponent(env.organizationId)}${path}`, {
+      method: request.method ?? "GET",
+      headers,
+      body: request.body === undefined ? undefined : JSON.stringify(request.body),
+    });
+  } catch (caught) {
+    throw new NotSent(`The request could not be built: ${describe(caught)}.`);
+  }
   let response: Response;
   try {
-    response = await fetch(
-      `${env.apiUrl}/v1/orgs/${encodeURIComponent(env.organizationId)}${path}`,
-      {
-        method: request.method ?? "GET",
-        headers,
-        body: request.body === undefined ? undefined : JSON.stringify(request.body),
-      },
-    );
+    response = await fetch(built);
   } catch (caught) {
     return { kind: "unconfirmed", reason: `API could not be reached: ${describe(caught)}` };
   }
@@ -86,6 +90,9 @@ async function readObject(response: Response): Promise<Record<string, unknown> |
     : null;
 }
 
+// fetch reports most network failures as "fetch failed" and keeps the reason in `cause`.
 function describe(caught: unknown): string {
-  return caught instanceof Error ? caught.message : String(caught);
+  if (!(caught instanceof Error)) return String(caught);
+  const cause = caught.cause instanceof Error ? ` (${caught.cause.message})` : "";
+  return `${caught.message}${cause}`.replace(/\.$/, "");
 }

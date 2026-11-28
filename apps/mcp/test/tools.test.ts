@@ -165,6 +165,28 @@ test("create without an idempotency key reaches neither Auth nor API", async () 
   assert.deepEqual(seen, []);
 });
 
+test("create refuses an argument it does not know, rather than dropping it", async () => {
+  const { planned_at, ...rest } = createArgs;
+
+  const result = await call("create_publication", { ...rest, plannedAt: planned_at });
+
+  assert.equal(result.isError, true);
+  assert.match(result.text, /plannedAt/);
+  assert.deepEqual(seen, []);
+});
+
+test("an idempotency key fetch cannot send is reported as never sent", async () => {
+  const result = await call("create_publication", {
+    ...createArgs,
+    idempotency_key: `clé-€-${"x".repeat(22)}`,
+  });
+
+  assert.equal(result.isError, true);
+  assert.match(result.text, /Nothing was sent to API\.$/);
+  assert.doesNotMatch(result.text, /did not confirm/);
+  assert.equal(apiRequests().length, 0);
+});
+
 test("a 5xx on create is reported as unconfirmed, with the same key to retry", async () => {
   routes[`POST ${org}/publications`] = (_, response) => json(response, 500, { code: "internal" });
 
@@ -209,7 +231,7 @@ test("a refusal names API's code and status", async () => {
   assert.equal(result.text, "API refused the request: idempotency_key_reused (422).");
 });
 
-test("each call exchanges the key again, so a revoked key stops the next call", async () => {
+test("each call exchanges the key again, and stops before API once Auth refuses it", async () => {
   routes[`GET ${org}/channels`] = (_, response) => json(response, 200, { channels: [] });
   const before = tokensIssued;
 

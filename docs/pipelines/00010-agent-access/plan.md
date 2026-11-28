@@ -40,28 +40,33 @@ These were seen on the builder's machine, macOS on Darwin 27:
 
 - [x] `apps/mcp`: reads its four variables, and exchanges the key at Auth on every tool call, per D5.
 - [x] Tools `list_channels`, `create_publication`, `list_publications`, and `get_publication`, answering with API's JSON, per D6.
-- [x] `create_publication` requires the agent's `idempotency_key`. Refusals name API's code. A dropped connection, a 5xx, or an unreadable success says the outcome is unconfirmed and to call again with the same key, per D7.
+- [x] Every tool refuses an argument it does not name, per D6.
+- [x] `create_publication` requires the agent's `idempotency_key`. Refusals name API's code. A dropped connection, a 5xx, or an unreadable success says the outcome is unconfirmed and to call again with the same key. A request that never reached API says so, per D7.
 - [x] README: how to add the server to Claude Code, and its tools. Its test commands join the Develop section.
 
 ### Verified
 
-- `pnpm --filter @pipewhere/mcp test`: 12 tests pass. Each starts the real server as a child process over stdio, with the SDK's client, against a fake Auth and API on a local port. They cover:
+- `pnpm --filter @pipewhere/mcp test`: 17 tests pass.
+- 3 of them test `readEnv`: every variable read, a missing one refused, and a URL without an `http` scheme refused.
+- The other 14 share one real server, started once as a child process over stdio, with the SDK's client, against a fake Auth and API on a local port. Each test resets the fake's routes and request log. They cover:
   - the organization's path and the issued token on each request;
   - the key and body sent unchanged on a create and its repeat, and no `planned_at` when the agent leaves it out;
-  - a create without a key reaching neither Auth nor API;
+  - a create without a key, and a create with an unknown `plannedAt`, each reaching neither Auth nor API;
+  - a key holding `€`, which fetch cannot send, reported as never sent rather than unconfirmed;
   - a 5xx, a dropped connection, and an unreadable 201 each reported as unconfirmed;
   - a refusal's code and status;
-  - a fresh token for each call, and a revoked key stopping the next call before API;
+  - a fresh token for each call, and a key Auth refuses stopping the next call before API;
   - `get_publication` combining both reads, and stopping at a 404;
   - `list_publications` passing its cursor.
 - Two mutations were caught: answering a 5xx as a refusal, and dropping the `Idempotency-Key` header.
 - `pnpm --filter @pipewhere/mcp typecheck`: clean.
-- Against the local Compose stack at `39f6078`, through the real server, a script used a throwaway organization with a key and a channel row inserted in PostgreSQL:
+- Against the local Compose stack at `39f6078`, through the real server, a script used a throwaway organization with a key and a channel row inserted in PostgreSQL. It ran first at `f5c21d9`. It ran again after the round 1 review fixes, with a new key, and every answer below repeated, except two. The list then held both runs' publications, and the revocation check was not repeated:
   - The tools were listed, and `list_channels` returned the channel.
   - A create answered `awaiting_approval`. Its repeat with the same key returned the same publication id.
   - The same key with a different body answered `idempotency_key_reused (422)`. A short key answered `invalid_idempotency_key (400)`. An unknown channel answered `channel_not_found (422)`.
   - `get_publication` returned the publication with no attempts, an unknown id answered `not_found (404)`, and `list_publications` returned the one publication with a null cursor.
-  - A wrong key answered Auth's `INVALID_API_KEY (401)`. After the key was revoked through Auth, the same running server's next call failed the same way.
+  - A wrong key answered Auth's `INVALID_API_KEY (401)`. At `f5c21d9`, after the key was revoked through Auth, the same running server's next call failed the same way.
+- That API refuses a token issued before its key was revoked is API's own test, `a_disabled_expired_or_deleted_key_is_unauthorized_while_its_token_is_valid` in `apps/api/tests/access.rs`. This PR does not depend on it, since every call exchanges the key again.
 
 ### Not verified
 

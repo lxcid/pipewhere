@@ -56,8 +56,9 @@ Proposed: awaiting operator approval.
 
 `apps/mcp` is a Node package written in TypeScript, like Auth, built on the official MCP SDK. The agent starts it as a local process and talks to it over stdio. It is a client of API, not a service, so Compose does not run it, per the intent's constraint.
 
-- **Configuration.** It reads four environment variables, and refuses to start without any of them: `PIPEWHERE_API_KEY`, `PIPEWHERE_ORGANIZATION_ID`, `PIPEWHERE_AUTH_URL`, and `PIPEWHERE_API_URL`. The organization's id is configured because the key's token names the key, not its organization, and API's paths need it.
-- **Tokens.** Each tool call exchanges the key at Auth for a fresh token, as Web fetches a fresh token for each call. Revoking the key therefore stops the agent at its next call, which the intent asks for. A cached token would keep working for up to 15 minutes after revocation. It would save one local request per call, which no present need asks for.
+- **Configuration.** It reads four environment variables, and refuses to start without any of them: `PIPEWHERE_API_KEY`, `PIPEWHERE_ORGANIZATION_ID`, `PIPEWHERE_AUTH_URL`, and `PIPEWHERE_API_URL`. The two URLs must start with `http://` or `https://`, because fetch fails every call on any other scheme with only "fetch failed". The organization's id is configured because the key's token names the key, not its organization, and API's paths need it.
+- **Tokens.** Each tool call exchanges the key at Auth for a fresh token, as Web fetches a fresh token for each call. This keeps no token state: no cache, no expiry tracking, and no refresh after a 401. Caching would save one local request per call, which no present need asks for.
+- **Revocation.** Revoking the key stops the agent at its next call, which the intent asks for. API enforces this, not the exchange: it reads the key's row on every request, per [infrastructure D2](../00001-infrastructure/spec.md), so even a token issued before the revocation is refused. Auth then refuses the next exchange too, so the error says nothing was sent to API.
 - **A remote server.** MCP over HTTP, so an agent in the cloud can connect, is left until an agent needs it. It needs a public address and authentication of its own.
 
 ### D6 — Four tools, answering with API's JSON
@@ -67,6 +68,7 @@ Proposed: awaiting operator approval.
 - `list_channels`, `create_publication`, `list_publications`, and `get_publication`. The intent asks for listing channels, creating publications, and reading each publication's state and attempts. `list_publications` lets an agent find its publications again after losing its own context.
 - `get_publication` reads the publication and its attempts together, and answers `{ "publication": …, "attempts": […] }`. Every other tool answers with API's body unchanged. Names and states stay API's, per [publication contract D1](../00002-publication-contract/spec.md), including `awaiting_approval` and `outcome_unknown`.
 - `create_publication` takes `channel_id`, `body`, an optional `planned_at`, and `idempotency_key`. It leaves out `content_id` and `tolerance_seconds`. An agent writes new text each time, and the organization's tolerance setting applies.
+- Every tool refuses an argument it does not name. The SDK's default drops unknown arguments, so a misspelt `plannedAt` would create a publication planned for now. API refuses unknown fields for the same reason.
 - Cancelling a waiting draft is left out, although D4 lets a key do it. The intent gives an agent creating and reading. Add it when an agent needs to withdraw a draft.
 
 ### D7 — The agent supplies the idempotency key, and an unconfirmed create says so
@@ -76,4 +78,5 @@ Proposed: awaiting operator approval.
 - `create_publication` requires `idempotency_key` and sends it as `Idempotency-Key`. The server never makes one up, per the intent and [publication contract D5](../00002-publication-contract/spec.md). API checks its format, so the server does not repeat that check.
 - A refusal, any 4xx, is a tool error naming API's code and status, such as `idempotency_key_reused (422)`.
 - A dropped connection, a 5xx, or a success whose body cannot be read is a tool error saying that API did not confirm whether the publication was created. It tells the agent to call again with the same key and arguments, and not to report the publication as created until a call returns it. For a read, the same cases say to call again.
-- If Auth issues no token, the error says nothing was sent to API.
+- If Auth issues no token, or the request cannot be built, the error says nothing was sent to API. A key holding a character fetch cannot send in a header, such as `€`, is the case that reaches the second.
+- A refused repeat, `idempotency_key_reused`, means an earlier call with the key created a publication. API stores nothing for a refused request, per [publication contract D13](../00002-publication-contract/spec.md). The tool's description tells the agent to check `list_publications` before sending the text again under a new key. It does not claim the earlier publication is this request's, because two agents' home-made keys can collide.

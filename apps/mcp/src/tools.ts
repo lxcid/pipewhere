@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 
-import { type Answer, callApi, issueToken, TokenRefused } from "./api.ts";
+import { type Answer, callApi, issueToken, NotSent } from "./api.ts";
 import type { McpEnv } from "./env.ts";
 
 const readAgain = "Reading changes nothing, so call again.";
@@ -25,6 +25,7 @@ export function createServer(env: McpEnv): McpServer {
         "Only a channel whose `status` is `active` can publish.",
         "`disconnected` and `access_revoked` need a member to connect the account again in Pipewhere's web UI.",
       ].join(" "),
+      inputSchema: z.strictObject({}),
       annotations: { readOnlyHint: true },
     },
     () => run(env, readAgain, (token) => callApi(env, token, "/channels")),
@@ -41,8 +42,9 @@ export function createServer(env: McpEnv): McpServer {
         "and send the same key whenever you repeat the call for that publication, such as after a timeout or an unconfirmed outcome.",
         "A repeated call returns the first publication instead of creating a second one.",
         "Sending a key again with different arguments is refused with `idempotency_key_reused`.",
+        "That refusal means an earlier call with the key created a publication, so check list_publications before sending the text again with a new key.",
       ].join(" "),
-      inputSchema: {
+      inputSchema: z.strictObject({
         channel_id: z.string().describe("A channel's `id` from list_channels."),
         body: z.string().describe("The post's text."),
         planned_at: z
@@ -56,7 +58,7 @@ export function createServer(env: McpEnv): McpServer {
           .describe(
             "At least 128 random bits, such as 16 random bytes in base64url: 22 to 255 visible ASCII characters. The same key for every call meant to create this one publication.",
           ),
-      },
+      }),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true },
     },
     ({ channel_id, body, planned_at, idempotency_key }) =>
@@ -74,9 +76,9 @@ export function createServer(env: McpEnv): McpServer {
     {
       description:
         "Lists the organization's publications, newest first, 100 to a page. Pass `next_cursor` from the answer as `cursor` for the next page; it is null on the last page.",
-      inputSchema: {
+      inputSchema: z.strictObject({
         cursor: z.string().optional().describe("The previous page's `next_cursor`."),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     ({ cursor }) =>
@@ -100,9 +102,9 @@ export function createServer(env: McpEnv): McpServer {
         "`failed` and `outcome_unknown` carry the reason in the newest attempt.",
         "`outcome_unknown` means the post may or may not exist: Pipewhere never sends it again by itself, and a member settles it in the web UI.",
       ].join(" "),
-      inputSchema: {
+      inputSchema: z.strictObject({
         publication_id: z.string().describe("A publication's `id`."),
-      },
+      }),
       annotations: { readOnlyHint: true },
     },
     ({ publication_id }) =>
@@ -127,16 +129,13 @@ async function run(
   unconfirmed: string,
   call: (token: string) => Promise<Answer>,
 ): Promise<CallToolResult> {
-  let token: string;
+  let answer: Answer;
   try {
-    token = await issueToken(env);
+    answer = await call(await issueToken(env));
   } catch (caught) {
-    if (caught instanceof TokenRefused) {
-      return failure(`${caught.message} Nothing was sent to API.`);
-    }
+    if (caught instanceof NotSent) return failure(`${caught.message} Nothing was sent to API.`);
     throw caught;
   }
-  const answer = await call(token);
   switch (answer.kind) {
     case "answered":
       return { content: [{ type: "text", text: JSON.stringify(answer.body) }] };
