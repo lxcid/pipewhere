@@ -52,8 +52,6 @@ A repeated create with the same `Idempotency-Key` returns the first publication 
 
 ### D5 — A stdio client that exchanges the key on every call
 
-Proposed: awaiting operator approval.
-
 `apps/mcp` is a Node package written in TypeScript, like Auth, built on the official MCP SDK. The agent starts it as a local process and talks to it over stdio. It is a client of API, not a service, so Compose does not run it, per the intent's constraint.
 
 - **Configuration.** It reads four environment variables, and refuses to start without any of them: `PIPEWHERE_API_KEY`, `PIPEWHERE_ORGANIZATION_ID`, `PIPEWHERE_AUTH_URL`, and `PIPEWHERE_API_URL`. The two URLs must start with `http://` or `https://`, because a URL without one builds a request but fails at fetch. Every call would then read as unconfirmed, and tell the agent to retry a setting that can never work. A trailing slash is dropped, because a path starting with `//` gets a 404 from Auth and API on every call. The organization's id is configured because the key's token names the key, not its organization, and API's paths need it.
@@ -63,8 +61,6 @@ Proposed: awaiting operator approval.
 
 ### D6 — Four tools, answering with API's JSON
 
-Proposed: awaiting operator approval.
-
 - `list_channels`, `create_publication`, `list_publications`, and `get_publication`. The intent asks for listing channels, creating publications, and reading each publication's state and attempts. `list_publications` lets an agent find its publications again after losing its own context.
 - `get_publication` reads the publication and its attempts together, and answers `{ "publication": …, "attempts": […] }`. Every other tool answers with API's body unchanged. Names and states stay API's, per [publication contract D1](../00002-publication-contract/spec.md), including `awaiting_approval` and `outcome_unknown`.
 - `create_publication` takes `channel_id`, `body`, an optional `planned_at`, and `idempotency_key`. It leaves out `content_id` and `tolerance_seconds`. An agent writes new text each time, and the organization's tolerance setting applies.
@@ -72,8 +68,6 @@ Proposed: awaiting operator approval.
 - Cancelling a waiting draft is left out, although D4 lets a key do it. The intent gives an agent creating and reading. Add it when an agent needs to withdraw a draft.
 
 ### D7 — The agent supplies the idempotency key, and an unconfirmed create says so
-
-Proposed: awaiting operator approval.
 
 - `create_publication` requires `idempotency_key` and sends it as `Idempotency-Key`. The server never makes one up, per the intent and [publication contract D5](../00002-publication-contract/spec.md). API checks its format, so the server does not repeat that check.
 - A refusal, any 4xx, is a tool error naming API's code and status, such as `idempotency_key_reused (422)`.
