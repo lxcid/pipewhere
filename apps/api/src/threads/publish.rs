@@ -16,8 +16,8 @@ use crate::credentials::Credentials;
 use crate::runs::{Adapter, Commit, CommitResult, NoAdapter, Preparation, described, shortened};
 
 /// How long a step waits for Threads to finish processing a container. Text
-/// takes a second or two. The wait, and each call before it, end within
-/// 00003 D19's step of a minute.
+/// takes a second or two. The wait, and each call before it, keep the step
+/// within the minute Restate allows, per 00004 D8.
 const PROCESSING_LIMIT: Duration = Duration::from_secs(10);
 
 // Threads answers this code for a token that expired or was revoked.
@@ -98,9 +98,11 @@ impl Adapter for ThreadsAdapter {
         if commit.provider != Provider::Threads {
             return Preparation::Ready;
         }
-        let access = match self.access(commit).await {
-            Ok(access) => access,
-            Err(reason) => return Preparation::Refused { reason },
+        // 00003 D4 fails a publication because of its channel only once its
+        // commit is claimed, so Pipewhere's own check of the channel's access
+        // refuses in the commit, as Mastodon's does.
+        let Ok(access) = self.access(commit).await else {
+            return Preparation::Ready;
         };
         match self.prepare_container(commit, &access).await {
             Ok(preparation) => preparation,

@@ -14,8 +14,8 @@ use std::time::{Duration, Instant};
 
 use pipewhere_api::credentials::Credentials;
 use pipewhere_api::ids::new_id;
-use pipewhere_api::mastodon::{Mastodon, MastodonAdapter, PUBLISH_LIMIT};
-use pipewhere_api::runs::{Adapter, Commit, CommitResult, NoAdapter};
+use pipewhere_api::mastodon::{Mastodon, MastodonAdapter};
+use pipewhere_api::runs::{Adapter, Commit, CommitResult, NoAdapter, PUBLISH_LIMIT};
 use pipewhere_worker::poller::Poller;
 use pipewhere_worker::publication::Publication;
 use pipewhere_worker::register;

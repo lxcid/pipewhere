@@ -3,7 +3,8 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use pipewhere_api::credentials::Credentials;
-use pipewhere_api::mastodon::{Mastodon, MastodonAdapter, PUBLISH_LIMIT};
+use pipewhere_api::mastodon::{Mastodon, MastodonAdapter};
+use pipewhere_api::runs::PUBLISH_LIMIT;
 use pipewhere_api::threads::{Threads, ThreadsAdapter};
 use pipewhere_worker::poller::Poller;
 use pipewhere_worker::providers::Providers;

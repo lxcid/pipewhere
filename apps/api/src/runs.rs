@@ -2,6 +2,7 @@
 //! Restate, here so that it writes through the same application layer as API.
 
 use std::future::Future;
+use std::time::Duration;
 
 use sqlx::{PgConnection, PgPool};
 
@@ -11,6 +12,11 @@ use crate::publications::{AttemptResult, PublicationState, deadline};
 
 const MISSED_ITS_TIME: &str =
     "Missed its time: its provider commit had not started by its deadline.";
+/// How long a post may take before its outcome is unknown, per 00003 D19.
+/// Restate asks an invocation that stays silent for a minute to suspend, so a
+/// call ends well within that and its answer is recorded first.
+pub const PUBLISH_LIMIT: Duration = Duration::from_secs(30);
+
 // A provider's error is shown to the operator as part of a reason.
 const ERROR_CHARACTERS: usize = 300;
 

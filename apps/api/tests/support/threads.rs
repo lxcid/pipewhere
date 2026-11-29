@@ -66,6 +66,10 @@ struct Fake {
     container_status: Option<(String, String)>,
     publish: Publish,
     publish_requests: usize,
+    /// Answers every container request with this, and makes none.
+    refuse_containers: Option<(StatusCode, String)>,
+    /// Answers every post's `permalink` with this.
+    permalink: Option<String>,
 }
 
 struct Issued {
@@ -203,6 +207,16 @@ impl FakeThreads {
 
     /// Answers every `threads_publish` with `status` and `body`, and posts
     /// nothing.
+    /// Answers every container request with `status` and `body`, and makes
+    /// none.
+    pub fn refuse_containers(&self, status: StatusCode, body: &str) {
+        self.state.lock().unwrap().refuse_containers = Some((status, body.to_owned()));
+    }
+
+    pub fn answer_permalink(&self, permalink: &str) {
+        self.state.lock().unwrap().permalink = Some(permalink.to_owned());
+    }
+
     pub fn respond(&self, status: StatusCode, body: &str) {
         self.state.lock().unwrap().publish = Publish::Respond(status, body.to_owned());
     }
@@ -345,6 +359,9 @@ async fn create_container(
     let Some(profile) = bearer(&fake, &headers).filter(|profile| profile.id == user) else {
         return invalid_token();
     };
+    if let Some((status, body)) = &fake.refuse_containers {
+        return (*status, body.clone()).into_response();
+    }
     assert_eq!(form["media_type"], "TEXT");
     let id = format!("container-{}", fake.containers.len());
     fake.containers.push(Container {
@@ -368,7 +385,10 @@ async fn read_object(
     }
     if let Some(post) = fake.posts.iter().find(|post| post.id == id) {
         assert_eq!(query["fields"], "permalink");
-        let permalink = format!("{}@stan/post/{}", fake.url, post.id);
+        let permalink = fake
+            .permalink
+            .clone()
+            .unwrap_or_else(|| format!("{}@stan/post/{}", fake.url, post.id));
         return Json(json!({ "id": id, "permalink": permalink })).into_response();
     }
     assert_eq!(query["fields"], "status,error_message");

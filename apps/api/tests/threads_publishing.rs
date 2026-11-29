@@ -7,15 +7,15 @@ mod support;
 use std::sync::Arc;
 use std::time::Duration;
 
+use pipewhere_api::channels::Provider;
 use pipewhere_api::credentials::Credentials;
 use pipewhere_api::ids::new_id;
-use pipewhere_api::mastodon::PUBLISH_LIMIT;
 use pipewhere_api::publications::PublicationState::{
     self, Failed, OutcomeUnknown, Preparing, Published,
 };
-use pipewhere_api::runs::step;
-use pipewhere_api::threads::ThreadsAdapter;
-use reqwest::StatusCode;
+use pipewhere_api::runs::{Adapter, Commit, PUBLISH_LIMIT, Preparation, step};
+use pipewhere_api::threads::{Threads, ThreadsAdapter};
+use reqwest::{StatusCode, Url};
 use support::threads::{FakeThreads, STAN, link};
 use support::{CREDENTIALS_KEY, Instance};
 
@@ -304,5 +304,122 @@ async fn a_publish_with_no_answer_in_time_leaves_the_outcome_unknown() {
         "Threads did not answer within 500ms. A post may exist, so check @stan before resolving this publication."
     );
     assert_eq!(linked.fake.posts().len(), 1);
+    linked.instance.close().await;
+}
+
+/// 00003 D4: Pipewhere's own check of the channel's access fails the
+/// publication only once its commit is claimed, as Mastodon's does.
+#[tokio::test]
+async fn a_token_sealed_under_another_key_fails_at_the_commit_without_a_container() {
+    let linked = Linked::start().await;
+    let other = Credentials::from_hex(&"ff".repeat(32)).unwrap();
+    sqlx::query("UPDATE pipewhere.threads_channel SET access_token = $2 WHERE channel_id = $1")
+        .bind(&linked.channel_id)
+        .bind(other.seal(&linked.channel_id, &linked.token))
+        .execute(&linked.instance.admin)
+        .await
+        .unwrap();
+    let id = linked.publication().await;
+    let commit = Commit {
+        provider: Provider::Threads,
+        body: "Hello from Pipewhere".to_owned(),
+        publication_id: id.clone(),
+        channel_id: linked.channel_id.clone(),
+        attempt_id: new_id("publication_attempt"),
+    };
+    assert_eq!(
+        linked.adapter(PUBLISH_LIMIT).prepare(&commit).await,
+        Preparation::Ready
+    );
+
+    assert_eq!(linked.step(&id).await, Failed);
+    assert_eq!(
+        linked.reason(&id).await,
+        "Pipewhere cannot read this channel's access under CREDENTIALS_KEY, so nothing was posted. Restore the key it was sealed under, or connect the account again."
+    );
+    assert_eq!(linked.fake.containers(), 0);
+    assert_eq!(linked.channel_status().await, "active");
+    linked.instance.close().await;
+}
+
+#[tokio::test]
+async fn threads_that_cannot_be_reached_while_preparing_fails_without_a_post() {
+    let linked = Linked::start().await;
+    let nowhere = Url::parse("http://127.0.0.1:9/").unwrap();
+    let adapter = ThreadsAdapter {
+        threads: Threads::local(&nowhere, None),
+        ..linked.adapter(PUBLISH_LIMIT)
+    };
+    let id = linked.publication().await;
+
+    assert_eq!(
+        step(&linked.instance.api_db, &adapter, &id).await.unwrap(),
+        Failed
+    );
+    let reason = linked.reason(&id).await;
+    assert!(
+        reason.starts_with(
+            "Pipewhere could not read the daily cap on Threads, so nothing was posted:"
+        ),
+        "{reason}"
+    );
+    assert_eq!(linked.channel_status().await, "active");
+    linked.instance.close().await;
+}
+
+#[tokio::test]
+async fn a_container_threads_refuses_fails_with_its_message() {
+    let linked = Linked::start().await;
+    linked.fake.refuse_containers(
+        StatusCode::BAD_REQUEST,
+        r#"{"error":{"message":"Param text must be at most 500 characters long.","type":"OAuthException","code":100}}"#,
+    );
+    let id = linked.publication().await;
+
+    assert_eq!(linked.step(&id).await, Failed);
+    assert_eq!(
+        linked.reason(&id).await,
+        "Threads refused to make the post with 400 Bad Request, so nothing was posted: Param text must be at most 500 characters long."
+    );
+    assert_eq!(linked.fake.publish_requests(), 0);
+    linked.instance.close().await;
+}
+
+/// 00003 D18: an answer that cannot name the post leaves it unknown.
+#[tokio::test]
+async fn a_publish_answered_without_a_post_id_leaves_the_outcome_unknown() {
+    let linked = Linked::start().await;
+    linked.fake.respond(StatusCode::OK, "{}");
+    let id = linked.publication().await;
+
+    assert_eq!(linked.step(&id).await, Preparing);
+    assert_eq!(linked.step(&id).await, OutcomeUnknown);
+    assert_eq!(
+        linked.reason(&id).await,
+        "Threads answered 200 OK without the post's id. A post may exist, so check @stan before resolving this publication."
+    );
+    linked.instance.close().await;
+}
+
+/// 00003 D18: a post keeps its id and drops an address that is not http or
+/// https.
+#[tokio::test]
+async fn a_permalink_that_is_not_http_is_dropped_and_the_post_keeps_its_id() {
+    let linked = Linked::start().await;
+    linked.fake.answer_permalink("javascript:alert(1)");
+    let id = linked.publication().await;
+
+    assert_eq!(linked.step(&id).await, Preparing);
+    assert_eq!(linked.step(&id).await, Published);
+    let posts = linked.fake.posts();
+    assert_eq!(
+        linked.outcome(&id).await,
+        (
+            Some("published".to_owned()),
+            None,
+            Some(posts[0].id.clone()),
+            None
+        )
+    );
     linked.instance.close().await;
 }

@@ -12,11 +12,6 @@ use crate::channels::Provider;
 use crate::credentials::Credentials;
 use crate::runs::{Adapter, Commit, CommitResult, NoAdapter, described, shortened};
 
-/// How long a post may take before its outcome is unknown, per 00003 D19.
-/// Restate asks an invocation that stays silent for a minute to suspend, so a
-/// call ends well within that and its answer is recorded first.
-pub const PUBLISH_LIMIT: Duration = Duration::from_secs(30);
-
 pub struct MastodonAdapter {
     pub db: PgPool,
     pub credentials: Arc<Credentials>,
