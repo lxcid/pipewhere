@@ -298,12 +298,12 @@ function Compose({
             <select value={channel.id} onChange={(event) => setChannelId(event.target.value)}>
               {channels.map((channel) => (
                 <option key={channel.id} value={channel.id}>
-                  {channel.handle}
+                  {accountOf(channel)}
                 </option>
               ))}
             </select>
           ) : (
-            <span className="value">{channel.handle}</span>
+            <span className="value">{accountOf(channel)}</span>
           )}
         </label>
         <div className="choices" role="radiogroup" aria-label="When to publish">
