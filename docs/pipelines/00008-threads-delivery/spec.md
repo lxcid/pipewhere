@@ -98,6 +98,7 @@ Each step stays a `ctx.run` entry named `step`, per [scheduling and recovery D6]
 
 - **Pipewhere's own checks wait for the commit.** When Pipewhere holds no access for the channel, or its token does not open under `CREDENTIALS_KEY`, the preparation answers `Ready` without calling Threads. The commit then refuses after the claim, as Mastodon's does. For the same reason, the preparation does not check the token's expiry, per D7.
 - **Threads' answers follow D4's rule for a provider call.** The preparation's calls are made for the commit, and the intent puts them before it. So a request Threads rejects fails with Threads' reason, and code 190 sets the channel `access_revoked`, as D4 allows for a failure that shows the channel itself is broken.
+- **The cap check is a provider answer too.** It compares the counts Threads answers at that moment. Pipewhere keeps no record of the profile's posts, so the refusal reads Threads' state, not Pipewhere's.
 
 When #33 adds D4's status check at the claim, a Threads publication has already called Threads in its preparation. A channel that cannot publish would then fail with Threads' reason instead of its status. #33 makes that check before the preparation calls Threads too, such as in the step's read of the unprepared publication.
 
@@ -119,7 +120,10 @@ Tolerated:
   - Cost: waiting across steps would need a time limit kept per container.
 - **A failure to read the cap fails the publication**, rather than publishing without the check. The reason gives the cause, and the operator retries.
 
-What would overturn this: media, which needs longer processing, per [intent 00005](../00005-media-capabilities/intent.md).
+What would overturn this:
+
+- Media, which needs longer processing, per [intent 00005](../00005-media-capabilities/intent.md).
+- A provider whose preparation must judge the channel from Pipewhere's own records before the commit. The binding part would then need a new rule for where that check falls.
 
 Proposed: awaiting operator approval.
 
