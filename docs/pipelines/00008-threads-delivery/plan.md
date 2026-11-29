@@ -14,7 +14,7 @@ The operator chose on 2026-11-29 to ship 00008 as two PRs:
 - [x] `ThreadsAdapter`: the cap check, the container and its status in `prepare`, and `threads_publish` and the permalink in `commit`. D5 and D6.
 - [x] Worker: `Providers` hands each step to the channel's provider's adapter.
 - [x] Web: Connect Threads on the Channels card, and `/connect/threads`. The Mastodon page and this one share `FinishConnection`.
-- [x] Web: the Publications card names the channel's account and provider where it named Mastodon: in the composer's channel picker, while publishing, when the outcome is unknown, and when a waiting publication's access is revoked.
+- [x] Web: the Publications card names the channel's account and provider: in the composer's channel picker, while publishing, when the outcome is unknown, and when a waiting publication's access is revoked. The last three used to name Mastodon.
 - [x] `.env.example` and `compose.yaml`: the optional Meta app.
 - [x] README: Connect a Threads account, with the Meta app, testers, the HTTPS requirement, the 60 days, and the cap.
 
@@ -33,6 +33,7 @@ The operator chose on 2026-11-29 to ship 00008 as two PRs:
   - a repeated preparing step checks the container it made, and makes no second one;
   - a profile at 250 posts fails with a reason naming the cap, and makes no container;
   - a container in `ERROR` fails before any publish;
+  - a container still `IN_PROGRESS` after 10 seconds fails before any publish;
   - a token Threads stops accepting, at the commit or before preparing, fails and revokes the channel;
   - a 4xx publish fails with Threads' message;
   - a 5xx publish is `outcome_unknown`, and a later step does not publish again;
@@ -57,5 +58,5 @@ The operator chose on 2026-11-29 to ship 00008 as two PRs:
   - that the Graph API accepts a bearer token, per D6;
   - the authorize and Graph addresses, `threads.com` and `graph.threads.com`;
   - the answers the fake copies from Meta's documentation.
-- Web in a browser. The Connect Threads button and `/connect/threads` were not exercised against a running stack.
+- Web in a browser, by the builder. Review rendered the Channels card, the no-app message, the publication states and the composer against a local API with seeded channels. The `/connect/threads` round trip was not exercised.
 - `Providers` has no test of its own. It is a two-way match on the provider, and each adapter's tests call that adapter directly.

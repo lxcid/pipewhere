@@ -97,8 +97,7 @@ Each step stays a `ctx.run` entry named `step`, per [scheduling and recovery D6]
 **[Scheduling and recovery D4](../00003-scheduling-recovery/spec.md)** fails a publication before its commit because of its channel only on the status read at the claim. The preparation keeps to it in two ways:
 
 - **Pipewhere's own checks wait for the commit.** When Pipewhere holds no access for the channel, or its token does not open under `CREDENTIALS_KEY`, the preparation answers `Ready` without calling Threads. The commit then refuses after the claim, as Mastodon's does. For the same reason, the preparation does not check the token's expiry, per D7.
-- **Threads' answers follow D4's rule for a provider call.** The preparation's calls are made for the commit, and the intent puts them before it. So a request Threads rejects fails with Threads' reason, and code 190 sets the channel `access_revoked`, as D4 allows for a failure that shows the channel itself is broken.
-- **The cap check is a provider answer too.** It compares the counts Threads answers at that moment. Pipewhere keeps no record of the profile's posts, so the refusal reads Threads' state, not Pipewhere's.
+- **Threads' answers follow D4's rule for a provider call.** The preparation's calls are made for the commit, and the intent puts them before it. So a request Threads rejects fails with Threads' reason, and code 190 sets the channel `access_revoked`, as D4 allows for a failure that shows the channel itself is broken. The cap check is one of these answers: it compares the counts Threads answers at that moment, and Pipewhere keeps no record of the profile's posts.
 
 When #33 adds D4's status check at the claim, a Threads publication has already called Threads in its preparation. A channel that cannot publish would then fail with Threads' reason instead of its status. #33 makes that check before the preparation calls Threads too, such as in the step's read of the unprepared publication.
 
