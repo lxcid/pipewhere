@@ -5,6 +5,7 @@
 #![allow(dead_code)]
 
 pub mod mastodon;
+pub mod threads;
 
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -14,6 +15,7 @@ use std::time::Duration;
 
 use pipewhere_api::credentials::Credentials;
 use pipewhere_api::mastodon::Mastodon;
+use pipewhere_api::threads::Threads;
 use pipewhere_api::tokens::TokenVerifier;
 use pipewhere_api::{AppState, migrate, router};
 use reqwest::{Client, Method, RequestBuilder, Response, StatusCode, Url};
@@ -71,7 +73,14 @@ pub struct Instance {
 }
 
 impl Instance {
+    /// An instance with no Meta app, so it cannot connect Threads accounts.
     pub async fn start() -> Self {
+        install_tls();
+        let nowhere = Url::parse("http://127.0.0.1:9/").unwrap();
+        Self::start_with_threads(Threads::local(&nowhere, None)).await
+    }
+
+    pub async fn start_with_threads(threads: Threads) -> Self {
         let database = format!(
             "pipewhere_api_test_{}_{}",
             std::process::id(),
@@ -144,6 +153,7 @@ impl Instance {
             tokens: Arc::new(tokens),
             credentials: Arc::new(Credentials::from_hex(CREDENTIALS_KEY).unwrap()),
             mastodon: Arc::new(Mastodon::http()),
+            threads: Arc::new(threads),
             web_url: Url::parse(WEB_URL).unwrap(),
         });
         tokio::spawn(async move { axum::serve(listener, app).await });
@@ -374,6 +384,11 @@ const { token } = await createAuth(pool, env).api.signJWT({ body: { payload } })
 process.stdout.write(token);
 await pool.end();
 "#;
+
+/// reqwest needs a TLS provider to build any client, as API's `main` installs.
+pub fn install_tls() {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+}
 
 fn node(env: &[(&'static str, String)]) -> Command {
     let mut command = Command::new("node");

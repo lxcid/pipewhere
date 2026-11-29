@@ -10,15 +10,7 @@ use sqlx::PgPool;
 use super::Mastodon;
 use crate::channels::Provider;
 use crate::credentials::Credentials;
-use crate::runs::{Adapter, Commit, CommitResult, NoAdapter};
-
-/// How long a post may take before its outcome is unknown, per 00003 D19.
-/// Restate asks an invocation that stays silent for a minute to suspend, so a
-/// call ends well within that and its answer is recorded first.
-pub const PUBLISH_LIMIT: Duration = Duration::from_secs(30);
-
-// An instance's error is shown to the operator as part of a reason.
-const ERROR_CHARACTERS: usize = 300;
+use crate::runs::{Adapter, Commit, CommitResult, NoAdapter, described, shortened};
 
 pub struct MastodonAdapter {
     pub db: PgPool,
@@ -222,30 +214,4 @@ fn ambiguous(reason: impl Into<String>) -> CommitResult {
     CommitResult::Ambiguous {
         reason: reason.into(),
     }
-}
-
-/// A failed request with its causes. reqwest's own text names the request,
-/// not why it failed, such as a refused connection or a bad certificate.
-fn described(error: &reqwest::Error) -> String {
-    let mut text = error.to_string();
-    let mut cause = std::error::Error::source(error);
-    while let Some(error) = cause {
-        text.push_str(": ");
-        text.push_str(&error.to_string());
-        cause = error.source();
-    }
-    text
-}
-
-/// An instance's error, as a reason can hold it. PostgreSQL text cannot hold
-/// U+0000, and a reason that cannot be stored leaves the post's outcome
-/// unrecorded.
-fn shortened(error: &str) -> String {
-    let error: String = error.chars().filter(|&c| c != '\0').collect();
-    if error.chars().count() <= ERROR_CHARACTERS {
-        return error;
-    }
-    let mut short: String = error.chars().take(ERROR_CHARACTERS).collect();
-    short.push('…');
-    short
 }

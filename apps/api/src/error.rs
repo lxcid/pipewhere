@@ -28,6 +28,7 @@ pub enum ErrorCode {
     AuthorizationNotFound,
     AuthorizationRefused,
     InstanceUnavailable,
+    ThreadsNotConfigured,
     AuthUnavailable,
     Internal,
 }
@@ -57,8 +58,11 @@ pub enum ApiError {
     AuthorizationNotFound,
     /// The instance refused the authorization code, or the account it names.
     AuthorizationRefused,
-    /// The instance could not be reached, or did not answer as Mastodon does.
+    /// The instance or Threads could not be reached, or did not answer as it
+    /// does.
     InstanceUnavailable(String),
+    /// API holds no Meta app to connect Threads accounts with, per 00008 D3.
+    ThreadsNotConfigured,
     AuthUnavailable(String),
     /// A stored secret does not open under `CREDENTIALS_KEY`, per 00004 D5.
     Unreadable(String),
@@ -99,9 +103,13 @@ impl IntoResponse for ApiError {
                 ErrorCode::AuthorizationRefused,
             ),
             Self::InstanceUnavailable(reason) => {
-                tracing::warn!(%reason, "a Mastodon instance did not answer as expected");
+                tracing::warn!(%reason, "a provider did not answer as expected");
                 (StatusCode::BAD_GATEWAY, ErrorCode::InstanceUnavailable)
             }
+            Self::ThreadsNotConfigured => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                ErrorCode::ThreadsNotConfigured,
+            ),
             Self::AuthUnavailable(reason) => {
                 tracing::error!(%reason, "fetching Auth's signing keys failed");
                 (StatusCode::SERVICE_UNAVAILABLE, ErrorCode::AuthUnavailable)

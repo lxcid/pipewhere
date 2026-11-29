@@ -10,8 +10,8 @@ use std::time::Duration;
 use pipewhere_api::channels::Provider;
 use pipewhere_api::credentials::Credentials;
 use pipewhere_api::ids::new_id;
-use pipewhere_api::mastodon::{Mastodon, MastodonAdapter, PUBLISH_LIMIT};
-use pipewhere_api::runs::{Adapter, Commit, CommitResult};
+use pipewhere_api::mastodon::{Mastodon, MastodonAdapter};
+use pipewhere_api::runs::{Adapter, Commit, CommitResult, PUBLISH_LIMIT};
 use reqwest::StatusCode;
 use support::mastodon::{FakeMastodon, STAN, link};
 use support::{CREDENTIALS_KEY, Instance};
@@ -90,6 +90,7 @@ fn commit(channel_id: &str, publication_id: &str) -> Commit {
         body: "Hello from Pipewhere".to_owned(),
         publication_id: publication_id.to_owned(),
         channel_id: channel_id.to_owned(),
+        attempt_id: new_id("publication_attempt"),
     }
 }
 

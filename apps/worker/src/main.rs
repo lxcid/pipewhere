@@ -3,8 +3,11 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use pipewhere_api::credentials::Credentials;
-use pipewhere_api::mastodon::{Mastodon, MastodonAdapter, PUBLISH_LIMIT};
+use pipewhere_api::mastodon::{Mastodon, MastodonAdapter};
+use pipewhere_api::runs::PUBLISH_LIMIT;
+use pipewhere_api::threads::{Threads, ThreadsAdapter};
 use pipewhere_worker::poller::Poller;
+use pipewhere_worker::providers::Providers;
 use pipewhere_worker::publication::Publication;
 use pipewhere_worker::{Error, register};
 use restate_sdk::prelude::*;
@@ -46,17 +49,25 @@ async fn serve() -> Result<(), Error> {
     let db = PgPoolOptions::new()
         .connect(&required("DATABASE_URL")?)
         .await?;
-    let credentials = Credentials::from_hex(&required("CREDENTIALS_KEY")?)?;
+    let credentials = Arc::new(Credentials::from_hex(&required("CREDENTIALS_KEY")?)?);
     let poller = Poller::new(db.clone(), required("RESTATE_INGRESS_URL")?)?;
     let listener = TcpListener::bind(("0.0.0.0", port()?)).await?;
     let endpoint = Endpoint::builder()
         .bind(Publication {
             db: db.clone(),
-            adapter: Arc::new(MastodonAdapter {
-                db,
-                credentials: Arc::new(credentials),
-                mastodon: Mastodon::https(),
-                limit: PUBLISH_LIMIT,
+            adapter: Arc::new(Providers {
+                mastodon: MastodonAdapter {
+                    db: db.clone(),
+                    credentials: credentials.clone(),
+                    mastodon: Mastodon::https(),
+                    limit: PUBLISH_LIMIT,
+                },
+                threads: ThreadsAdapter {
+                    db,
+                    credentials,
+                    threads: Threads::meta(None),
+                    limit: PUBLISH_LIMIT,
+                },
             }),
         })
         .build();

@@ -8,6 +8,7 @@ pub const PREFIXES: &[(&str, &str)] = &[
     ("mastodon_authorization", "mauth"),
     ("publication", "pub"),
     ("publication_attempt", "pubat"),
+    ("threads_authorization", "tauth"),
 ];
 
 const CROCKFORD: &[u8; 32] = b"0123456789abcdefghjkmnpqrstvwxyz";

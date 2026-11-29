@@ -4,6 +4,7 @@
 
 mod support;
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -14,7 +15,7 @@ use pipewhere_api::ids::new_id;
 use pipewhere_api::publications::PublicationState::{
     self, Cancelled, Failed, OutcomeUnknown, Preparing, Published, Publishing, Scheduled,
 };
-use pipewhere_api::runs::{Adapter, Commit, CommitResult, NoAdapter, step};
+use pipewhere_api::runs::{Adapter, Commit, CommitResult, NoAdapter, Preparation, step};
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -1169,5 +1170,153 @@ async fn a_cancel_and_a_commit_claim_always_agree_on_who_won() {
             assert_eq!(adapter.calls(), 1);
         }
     }
+    instance.close().await;
+}
+
+/// Answers its preparations in order, then publishes.
+struct PreparingAdapter {
+    preparations: Mutex<VecDeque<Preparation>>,
+    prepared: Mutex<Vec<String>>,
+    commits: AtomicUsize,
+}
+
+impl PreparingAdapter {
+    fn answering(preparations: impl IntoIterator<Item = Preparation>) -> Self {
+        Self {
+            preparations: Mutex::new(preparations.into_iter().collect()),
+            prepared: Mutex::new(Vec::new()),
+            commits: AtomicUsize::new(0),
+        }
+    }
+}
+
+impl Adapter for PreparingAdapter {
+    async fn prepare(&self, commit: &Commit) -> Preparation {
+        self.prepared
+            .lock()
+            .unwrap()
+            .push(commit.attempt_id.clone());
+        self.preparations
+            .lock()
+            .unwrap()
+            .pop_front()
+            .expect("no preparation was expected")
+    }
+
+    async fn commit(&self, _: &Commit) -> CommitResult {
+        self.commits.fetch_add(1, Ordering::SeqCst);
+        CommitResult::Published {
+            remote_id: "109".to_owned(),
+            remote_url: None,
+        }
+    }
+}
+
+async fn running_attempt(db: &PgPool, id: &str) -> String {
+    sqlx::query_scalar(
+        "SELECT id FROM pipewhere.publication_attempt WHERE publication_id = $1 AND result IS NULL",
+    )
+    .bind(id)
+    .fetch_one(db)
+    .await
+    .unwrap()
+}
+
+/// 00008 D5: a pending preparation keeps the publication preparing, and the
+/// commit waits for a step whose preparation is ready.
+#[tokio::test]
+async fn the_commit_waits_until_its_preparation_is_ready() {
+    let instance = Instance::start().await;
+    let (organization_id, _) = set_up(&instance).await;
+    let db = &instance.api_db;
+    let adapter = PreparingAdapter::answering([Preparation::Pending, Preparation::Ready]);
+
+    let id = insert_publication(db, &organization_id, Preparing, "-1 minute").await;
+    let attempt_id = running_attempt(db, &id).await;
+    assert_eq!(step(db, &adapter, &id).await.unwrap(), Preparing);
+    assert_eq!(adapter.commits.load(Ordering::SeqCst), 0);
+    assert_eq!(step(db, &adapter, &id).await.unwrap(), Published);
+    assert_eq!(adapter.commits.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        *adapter.prepared.lock().unwrap(),
+        [attempt_id.clone(), attempt_id]
+    );
+    instance.close().await;
+}
+
+#[tokio::test]
+async fn a_refused_preparation_fails_the_attempt_without_a_commit() {
+    let instance = Instance::start().await;
+    let (organization_id, _) = set_up(&instance).await;
+    let db = &instance.api_db;
+    let reason = "Threads' cap was reached, so nothing was posted.";
+    let adapter = PreparingAdapter::answering([Preparation::Refused {
+        reason: reason.to_owned(),
+    }]);
+
+    let id = insert_publication(db, &organization_id, Preparing, "-1 minute").await;
+    assert_eq!(step(db, &adapter, &id).await.unwrap(), Failed);
+    assert_eq!(
+        only_attempt(db, &id).await,
+        (Some("failed".to_owned()), Some(reason.to_owned()))
+    );
+    assert_eq!(adapter.commits.load(Ordering::SeqCst), 0);
+    instance.close().await;
+}
+
+#[tokio::test]
+async fn a_publication_past_its_deadline_fails_without_preparing() {
+    let instance = Instance::start().await;
+    let (organization_id, _) = set_up(&instance).await;
+    let db = &instance.api_db;
+    let adapter = PreparingAdapter::answering([]);
+
+    let id = insert_publication(db, &organization_id, Preparing, "-11 minutes").await;
+    assert_eq!(step(db, &adapter, &id).await.unwrap(), Failed);
+    assert_eq!(
+        only_attempt(db, &id).await,
+        (Some("failed".to_owned()), Some(MISSED_ITS_TIME.to_owned()))
+    );
+    assert!(adapter.prepared.lock().unwrap().is_empty());
+    instance.close().await;
+}
+
+/// Cancels the publication while it prepares, as a person's cancel landing
+/// then would, and refuses.
+struct CancellingAdapter {
+    db: PgPool,
+}
+
+impl Adapter for CancellingAdapter {
+    async fn prepare(&self, commit: &Commit) -> Preparation {
+        sqlx::query("UPDATE pipewhere.publication SET state = 'cancelled' WHERE id = $1")
+            .bind(&commit.publication_id)
+            .execute(&self.db)
+            .await
+            .unwrap();
+        Preparation::Refused {
+            reason: "refused".to_owned(),
+        }
+    }
+
+    async fn commit(&self, _: &Commit) -> CommitResult {
+        panic!("a cancelled publication commits nothing");
+    }
+}
+
+#[tokio::test]
+async fn a_cancel_during_the_preparation_wins_over_its_refusal() {
+    let instance = Instance::start().await;
+    let (organization_id, _) = set_up(&instance).await;
+    let db = &instance.api_db;
+    let adapter = CancellingAdapter { db: db.clone() };
+
+    let id = insert_publication(db, &organization_id, Preparing, "-1 minute").await;
+    assert_eq!(step(db, &adapter, &id).await.unwrap(), Cancelled);
+    assert_eq!(state_of(db, &id).await, Cancelled);
+    assert_eq!(
+        only_attempt(db, &id).await,
+        (Some("cancelled".to_owned()), None)
+    );
     instance.close().await;
 }

@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use pipewhere_api::credentials::Credentials;
 use pipewhere_api::mastodon::Mastodon;
+use pipewhere_api::threads::{Threads, ThreadsApp};
 use pipewhere_api::tokens::TokenVerifier;
 use pipewhere_api::{AppState, migrate, router};
 use reqwest::Url;
@@ -48,6 +49,7 @@ async fn serve() -> Result<(), Error> {
     let credentials = Credentials::from_hex(&required("CREDENTIALS_KEY")?)?;
     let web_url = Url::parse(&required("WEB_URL")?)
         .map_err(|error| format!("WEB_URL is not a URL: {error}"))?;
+    let threads = Threads::meta(threads_app()?);
     let port = std::env::var("PORT").unwrap_or_else(|_| "3002".into());
     let listener = TcpListener::bind(("0.0.0.0", port.parse::<u16>()?)).await?;
     tracing::info!("api listening on {port}");
@@ -56,6 +58,7 @@ async fn serve() -> Result<(), Error> {
         tokens: Arc::new(tokens),
         credentials: Arc::new(credentials),
         mastodon: Arc::new(Mastodon::https()),
+        threads: Arc::new(threads),
         web_url,
     });
     axum::serve(listener, app)
@@ -81,6 +84,23 @@ async fn shutdown() {
     tokio::select! {
         _ = terminate.recv() => {}
         _ = tokio::signal::ctrl_c() => {}
+    }
+}
+
+// Threads is optional, per 00008 D3: without a Meta app, connecting a Threads
+// account answers `threads_not_configured`.
+fn threads_app() -> Result<Option<ThreadsApp>, Error> {
+    let optional = |name| {
+        std::env::var(name)
+            .ok()
+            .filter(|value: &String| !value.is_empty())
+    };
+    match (optional("THREADS_APP_ID"), optional("THREADS_APP_SECRET")) {
+        (Some(id), Some(secret)) => Ok(Some(ThreadsApp { id, secret })),
+        (None, None) => Ok(None),
+        _ => Err(
+            "Set both THREADS_APP_ID and THREADS_APP_SECRET, or neither. See .env.example.".into(),
+        ),
     }
 }
 

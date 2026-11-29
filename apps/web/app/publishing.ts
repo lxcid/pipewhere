@@ -227,14 +227,22 @@ export interface StateView {
  * What a state means to the operator, and whether they may cancel or approve
  * it, per 00002 D3 and 00010 D4.
  */
-export function describeState(publication: Publication, now: Date): StateView {
+export function describeState(
+  publication: Publication,
+  now: Date,
+  account = "the channel's account",
+): StateView {
   return {
-    ...describe(publication, now),
+    ...describe(publication, now, account),
     approvable: publication.state === "awaiting_approval" && !approvalTooLate(publication, now),
   };
 }
 
-function describe(publication: Publication, now: Date): Omit<StateView, "approvable"> {
+function describe(
+  publication: Publication,
+  now: Date,
+  account: string,
+): Omit<StateView, "approvable"> {
   switch (publication.state) {
     case "awaiting_approval":
       return {
@@ -268,7 +276,7 @@ function describe(publication: Publication, now: Date): Omit<StateView, "approva
       return {
         label: "Publishing",
         tone: "working",
-        detail: "Being sent to Mastodon. It can no longer be cancelled.",
+        detail: `Being sent to ${account}. It can no longer be cancelled.`,
         cancellable: false,
       };
     case "published":
@@ -279,8 +287,7 @@ function describe(publication: Publication, now: Date): Omit<StateView, "approva
       return {
         label: "Outcome unknown",
         tone: "unknown",
-        detail:
-          "The post may be on Mastodon. Pipewhere will not send it again on its own, so check the account before posting this text again.",
+        detail: `The post may be on ${account}. Pipewhere will not send it again on its own, so check that account before posting this text again.`,
         cancellable: false,
       };
     case "cancelled":

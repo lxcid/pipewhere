@@ -267,10 +267,10 @@ describe("describeState", () => {
   const now = new Date("2026-11-18T12:00:00Z");
 
   test("never reports an unknown outcome as failed or published", () => {
-    const view = describeState(publication({ state: "outcome_unknown" }), now);
+    const view = describeState(publication({ state: "outcome_unknown" }), now, "@stan on Threads");
     assert.equal(view.label, "Outcome unknown");
     assert.equal(view.tone, "unknown");
-    assert.match(view.detail ?? "", /may be on Mastodon/);
+    assert.match(view.detail ?? "", /may be on @stan on Threads/);
     assert.match(view.detail ?? "", /will not send it again/);
     assert.equal(view.cancellable, false);
   });

@@ -2,6 +2,7 @@
 //! Restate, here so that it writes through the same application layer as API.
 
 use std::future::Future;
+use std::time::Duration;
 
 use sqlx::{PgConnection, PgPool};
 
@@ -11,6 +12,14 @@ use crate::publications::{AttemptResult, PublicationState, deadline};
 
 const MISSED_ITS_TIME: &str =
     "Missed its time: its provider commit had not started by its deadline.";
+/// How long a post may take before its outcome is unknown, per 00003 D19.
+/// Restate asks an invocation that stays silent for a minute to suspend, so a
+/// call ends well within that and its answer is recorded first.
+pub const PUBLISH_LIMIT: Duration = Duration::from_secs(30);
+
+// A provider's error is shown to the operator as part of a reason.
+const ERROR_CHARACTERS: usize = 300;
+
 const STOPPED_DURING_COMMIT: &str = "Pipewhere stopped while the commit may have started. A post may exist, so check the provider before resolving this publication.";
 
 /// What a provider is asked to post.
@@ -20,6 +29,8 @@ pub struct Commit {
     pub body: String,
     pub publication_id: String,
     pub channel_id: String,
+    /// The running attempt, which a provider's preparation belongs to.
+    pub attempt_id: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -34,7 +45,24 @@ pub enum CommitResult {
     Ambiguous { reason: String },
 }
 
+/// What a provider's preparation did, per 00008 D5.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Preparation {
+    /// The commit can go ahead in this step.
+    Ready,
+    /// The preparation made progress, and the commit waits for another step.
+    Pending,
+    /// Nothing was posted, and the attempt fails.
+    Refused { reason: String },
+}
+
 pub trait Adapter: Sync {
+    /// Work before the commit that posts nothing, such as Threads' container.
+    /// A step can repeat it, so it must be safe to run again.
+    fn prepare(&self, _commit: &Commit) -> impl Future<Output = Preparation> + Send {
+        std::future::ready(Preparation::Ready)
+    }
+
     fn commit(&self, commit: &Commit) -> impl Future<Output = CommitResult> + Send;
 }
 
@@ -63,8 +91,49 @@ pub async fn step(
 ) -> Result<PublicationState, sqlx::Error> {
     match read_state(db, publication_id).await? {
         PublicationState::Scheduled => claim(db, publication_id).await,
-        PublicationState::Preparing => commit(db, adapter, publication_id).await,
+        PublicationState::Preparing => prepare(db, adapter, publication_id).await,
         state => settle(db, publication_id, state).await,
+    }
+}
+
+// Each step's work ends within a minute, per PUBLISH_LIMIT, so a preparation
+// that answers `Pending` leaves the commit to a step of its own.
+//
+// A publication past its deadline reads as unprepared, so the commit step fails
+// it without preparing anything.
+async fn prepare(
+    db: &PgPool,
+    adapter: &impl Adapter,
+    publication_id: &str,
+) -> Result<PublicationState, sqlx::Error> {
+    let unprepared: Option<Commit> = sqlx::query_as(concat!(
+        "SELECT c.provider, p.body, p.id AS publication_id, c.id AS channel_id,
+             a.id AS attempt_id
+         FROM pipewhere.publication p
+         JOIN pipewhere.channel c ON c.id = p.channel_id
+         JOIN pipewhere.publication_attempt a ON a.publication_id = p.id AND a.result IS NULL
+         WHERE p.id = $1 AND p.state = 'preparing' AND clock_timestamp() <= ",
+        deadline!()
+    ))
+    .bind(publication_id)
+    .fetch_optional(db)
+    .await?;
+    let Some(unprepared) = unprepared else {
+        return commit(db, adapter, publication_id).await;
+    };
+    match adapter.prepare(&unprepared).await {
+        Preparation::Ready => commit(db, adapter, publication_id).await,
+        Preparation::Pending => Ok(PublicationState::Preparing),
+        Preparation::Refused { reason } => {
+            let ending = Ending::failed(reason);
+            let only_attempt = Some(unprepared.attempt_id.as_str());
+            let from = PublicationState::Preparing;
+            if end_run(db, publication_id, from, only_attempt, &ending).await? {
+                return Ok(ending.state);
+            }
+            let state = read_state(db, publication_id).await?;
+            settle(db, publication_id, state).await
+        }
     }
 }
 
@@ -115,15 +184,8 @@ async fn claim(db: &PgPool, publication_id: &str) -> Result<PublicationState, sq
     Ok(state)
 }
 
-#[derive(sqlx::FromRow)]
-struct ClaimedCommit {
-    #[sqlx(flatten)]
-    commit: Commit,
-    attempt_id: String,
-}
-
 enum CommitClaim {
-    Claimed(ClaimedCommit),
+    Claimed(Commit),
     NotClaimed(PublicationState),
 }
 
@@ -136,7 +198,7 @@ async fn commit(
         CommitClaim::Claimed(claimed) => claimed,
         CommitClaim::NotClaimed(state) => return settle(db, publication_id, state).await,
     };
-    let ending = match adapter.commit(&claimed.commit).await {
+    let ending = match adapter.commit(&claimed).await {
         CommitResult::Published {
             remote_id,
             remote_url,
@@ -196,7 +258,7 @@ async fn claim_commit(db: &PgPool, publication_id: &str) -> Result<CommitClaim, 
         tx.commit().await?;
         return Ok(CommitClaim::NotClaimed(state));
     }
-    let claimed: Option<ClaimedCommit> = sqlx::query_as(concat!(
+    let claimed: Option<Commit> = sqlx::query_as(concat!(
         "UPDATE pipewhere.publication p SET state = 'publishing'
          FROM pipewhere.channel c, pipewhere.publication_attempt a
          WHERE p.id = $1 AND c.id = p.channel_id
@@ -344,4 +406,30 @@ async fn end_attempt_and_move(
     .fetch_one(&mut *tx)
     .await?;
     Ok(true)
+}
+
+/// A failed request with its causes. reqwest's own text names the request,
+/// not why it failed, such as a refused connection or a bad certificate.
+pub(crate) fn described(error: &reqwest::Error) -> String {
+    let mut text = error.to_string();
+    let mut cause = std::error::Error::source(error);
+    while let Some(error) = cause {
+        text.push_str(": ");
+        text.push_str(&error.to_string());
+        cause = error.source();
+    }
+    text
+}
+
+/// A provider's error, as a reason can hold it. PostgreSQL text cannot hold
+/// U+0000, and a reason that cannot be stored leaves the post's outcome
+/// unrecorded.
+pub(crate) fn shortened(error: &str) -> String {
+    let error: String = error.chars().filter(|&c| c != '\0').collect();
+    if error.chars().count() <= ERROR_CHARACTERS {
+        return error;
+    }
+    let mut short: String = error.chars().take(ERROR_CHARACTERS).collect();
+    short.push('…');
+    short
 }

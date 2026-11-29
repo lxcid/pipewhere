@@ -18,7 +18,7 @@ use crate::ids::new_id;
 
 mod publish;
 
-pub use publish::{MastodonAdapter, PUBLISH_LIMIT};
+pub use publish::MastodonAdapter;
 
 // `write:media` is not used yet. Media will need it, and a scope added later
 // takes every connected account through approval again.

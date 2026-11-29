@@ -12,15 +12,25 @@ export interface Channel {
   status: "active" | "disconnected" | "access_revoked";
 }
 
+export const PROVIDER: Record<Channel["provider"], string> = {
+  mastodon: "Mastodon",
+  threads: "Threads",
+};
+
+/** The account a channel posts to, as a reason names it. */
+export function accountOf(channel: Channel) {
+  return `${channel.handle ?? "the account"} on ${PROVIDER[channel.provider]}`;
+}
+
 const STATUS: Record<Channel["status"], string> = {
   active: "Can publish",
   disconnected: "Not connected",
   access_revoked: "Access revoked. Connect the account again.",
 };
 
-/** Where the organization is kept while the browser is at the instance. */
-export function pendingConnection(authorizationId: string) {
-  return `pipewhere:mastodon:${authorizationId}`;
+/** Where the organization is kept while the browser is at the provider. */
+export function pendingConnection(provider: Channel["provider"], authorizationId: string) {
+  return `pipewhere:${provider}:${authorizationId}`;
 }
 
 export function Channels({
@@ -52,7 +62,7 @@ export function Channels({
           `/v1/orgs/${organizationId}/channels/mastodon/authorizations`,
           { method: "POST", body: { instance } },
         );
-        sessionStorage.setItem(pendingConnection(authorization.id), organizationId);
+        sessionStorage.setItem(pendingConnection("mastodon", authorization.id), organizationId);
         window.location.assign(authorization.authorize_url);
       } catch (caught) {
         if (caught instanceof ApiError && caught.code === "invalid_body") {
@@ -60,6 +70,26 @@ export function Channels({
         }
         if (caught instanceof ApiError && caught.code === "instance_unavailable") {
           throw new Error(`${instance} did not answer as a Mastodon instance does.`);
+        }
+        throw caught;
+      }
+    });
+  }
+
+  function connectThreads() {
+    run(async () => {
+      try {
+        const authorization = await api<{ id: string; authorize_url: string }>(
+          `/v1/orgs/${organizationId}/channels/threads/authorizations`,
+          { method: "POST" },
+        );
+        sessionStorage.setItem(pendingConnection("threads", authorization.id), organizationId);
+        window.location.assign(authorization.authorize_url);
+      } catch (caught) {
+        if (caught instanceof ApiError && caught.code === "threads_not_configured") {
+          throw new Error(
+            'This Pipewhere has no Meta app for Threads. Its operator sets one up as the README\'s "Connect a Threads account" describes.',
+          );
         }
         throw caught;
       }
@@ -99,6 +129,12 @@ export function Channels({
               Connect Mastodon
             </button>
           </form>
+          <div className="row">
+            <span className="muted grow">Threads, through Meta</span>
+            <button type="button" onClick={connectThreads} disabled={pending}>
+              Connect Threads
+            </button>
+          </div>
           <p className="muted">
             Connecting an account the organization already has reconnects its channel.
           </p>
