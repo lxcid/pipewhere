@@ -223,6 +223,21 @@ async fn a_container_threads_cannot_process_fails_before_the_commit() {
 }
 
 #[tokio::test]
+async fn a_container_still_processing_after_the_limit_fails_before_the_commit() {
+    let linked = Linked::start().await;
+    linked.fake.container_status("IN_PROGRESS", "");
+    let id = linked.publication().await;
+
+    assert_eq!(linked.step(&id).await, Failed);
+    assert_eq!(
+        linked.reason(&id).await,
+        "Threads had not finished processing the post after 10s, so nothing was posted. Retry it."
+    );
+    assert_eq!(linked.fake.publish_requests(), 0);
+    linked.instance.close().await;
+}
+
+#[tokio::test]
 async fn a_token_threads_stops_accepting_revokes_the_channel() {
     let linked = Linked::start().await;
     let id = linked.publication().await;
