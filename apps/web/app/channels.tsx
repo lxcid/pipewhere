@@ -12,6 +12,16 @@ export interface Channel {
   status: "active" | "disconnected" | "access_revoked";
 }
 
+export const PROVIDER: Record<Channel["provider"], string> = {
+  mastodon: "Mastodon",
+  threads: "Threads",
+};
+
+/** The account a channel posts to, as a reason names it. */
+export function accountOf(channel: Channel) {
+  return `${channel.handle ?? "the account"} on ${PROVIDER[channel.provider]}`;
+}
+
 const STATUS: Record<Channel["status"], string> = {
   active: "Can publish",
   disconnected: "Not connected",
@@ -78,7 +88,7 @@ export function Channels({
       } catch (caught) {
         if (caught instanceof ApiError && caught.code === "threads_not_configured") {
           throw new Error(
-            "This Pipewhere has no Meta app for Threads. Its operator sets THREADS_APP_ID and THREADS_APP_SECRET.",
+            'This Pipewhere has no Meta app for Threads. Its operator sets one up as the README\'s "Connect a Threads account" describes.',
           );
         }
         throw caught;
@@ -120,6 +130,7 @@ export function Channels({
             </button>
           </form>
           <div className="row">
+            <span className="muted grow">Threads, through Meta</span>
             <button type="button" onClick={connectThreads} disabled={pending}>
               Connect Threads
             </button>

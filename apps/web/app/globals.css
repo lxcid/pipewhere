@@ -124,8 +124,13 @@ h2 {
   margin-top: 12px;
 }
 
-.row input {
+.row input,
+.row .grow {
   flex: 1 1 160px;
+}
+
+.row .grow {
+  align-self: center;
 }
 
 .row.tight {

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from "react"
 
 import { answer } from "./api";
 import { useApi } from "./api-client";
-import type { Channel } from "./channels";
+import { accountOf, PROVIDER, type Channel } from "./channels";
 import {
   Submitter,
   TOO_LATE,
@@ -38,10 +38,11 @@ const WAITING: Publication["state"][] = [
   "publishing",
 ];
 
-const CANNOT_PUBLISH: Record<Exclude<Channel["status"], "active">, string> = {
-  disconnected: "Its channel is not connected.",
-  access_revoked: "Mastodon no longer accepts Pipewhere's access to its channel.",
-};
+function cannotPublish(channel: Channel) {
+  return channel.status === "disconnected"
+    ? "Its channel is not connected."
+    : `${PROVIDER[channel.provider]} no longer accepts Pipewhere's access to its channel.`;
+}
 
 export function Publications({ organizationId }: { organizationId: string }) {
   const api = useApi();
@@ -277,7 +278,7 @@ function Compose({
   return (
     <form onSubmit={submit} onChange={() => setDone(null)} className="compose">
       {!channel && (
-        <p className="muted">Connect a Mastodon account above to write a publication.</p>
+        <p className="muted">Connect a Mastodon or Threads account above to write a publication.</p>
       )}
       <fieldset disabled={sending || unconfirmed !== null || !channel} className="stack">
         <label>
@@ -381,7 +382,7 @@ function PublicationItem({
   onChanged: (publication: Publication | null) => void;
 }) {
   const api = useApi();
-  const view = describeState(publication, new Date());
+  const view = describeState(publication, new Date(), channel && accountOf(channel));
   const [confirming, setConfirming] = useState(false);
   const [acting, setActing] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
@@ -412,9 +413,9 @@ function PublicationItem({
   const blocked =
     channel && channel.status !== "active"
       ? publication.state === "scheduled"
-        ? `${CANNOT_PUBLISH[channel.status]} It fails at its planned time unless the account is connected again.`
+        ? `${cannotPublish(channel)} It fails at its planned time unless the account is connected again.`
         : publication.state === "awaiting_approval"
-          ? `${CANNOT_PUBLISH[channel.status]} If approved, it fails unless the account is connected again before it is sent.`
+          ? `${cannotPublish(channel)} If approved, it fails unless the account is connected again before it is sent.`
           : null
       : null;
 
