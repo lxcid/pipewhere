@@ -367,6 +367,31 @@ async fn threads_that_cannot_be_reached_while_preparing_fails_without_a_post() {
     linked.instance.close().await;
 }
 
+/// 00002 D4: a publish whose request was never sent shows nothing was posted.
+#[tokio::test]
+async fn threads_that_cannot_be_reached_at_the_commit_fails_without_a_post() {
+    let linked = Linked::start().await;
+    let nowhere = Url::parse("http://127.0.0.1:9/").unwrap();
+    let adapter = ThreadsAdapter {
+        threads: Threads::local(&nowhere, None),
+        ..linked.adapter(PUBLISH_LIMIT)
+    };
+    let id = linked.publication().await;
+
+    assert_eq!(linked.step(&id).await, Preparing);
+    assert_eq!(
+        step(&linked.instance.api_db, &adapter, &id).await.unwrap(),
+        Failed
+    );
+    let reason = linked.reason(&id).await;
+    assert!(
+        reason.starts_with("Pipewhere could not reach Threads, so nothing was posted:"),
+        "{reason}"
+    );
+    assert!(linked.fake.posts().is_empty());
+    linked.instance.close().await;
+}
+
 #[tokio::test]
 async fn a_container_threads_refuses_fails_with_its_message() {
     let linked = Linked::start().await;

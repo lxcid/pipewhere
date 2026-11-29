@@ -205,18 +205,19 @@ impl FakeThreads {
         self.state.lock().unwrap().publish = Publish::PostThenHold;
     }
 
-    /// Answers every `threads_publish` with `status` and `body`, and posts
-    /// nothing.
     /// Answers every container request with `status` and `body`, and makes
     /// none.
     pub fn refuse_containers(&self, status: StatusCode, body: &str) {
         self.state.lock().unwrap().refuse_containers = Some((status, body.to_owned()));
     }
 
+    /// Answers every permalink request with `permalink`.
     pub fn answer_permalink(&self, permalink: &str) {
         self.state.lock().unwrap().permalink = Some(permalink.to_owned());
     }
 
+    /// Answers every `threads_publish` with `status` and `body`, and posts
+    /// nothing.
     pub fn respond(&self, status: StatusCode, body: &str) {
         self.state.lock().unwrap().publish = Publish::Respond(status, body.to_owned());
     }
