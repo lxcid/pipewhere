@@ -34,7 +34,7 @@ You need Docker with Compose v2.
 
    Compose publishes Web, Auth, and API on `127.0.0.1` only. If another server listens on port 3000, 3001, or 3002 on `::1`, such as a Node dev server, Compose does not report it, and `localhost` may reach that server instead. Stop it first.
 
-4. On the organization's page, connect a Mastodon account: enter its instance's address, such as `mastodon.social`, and approve Pipewhere at the instance. Pipewhere registers itself with the instance, so there is no app to create first.
+4. On the organization's page, connect a Mastodon account: enter its instance's address, such as `mastodon.social`, and approve Pipewhere at the instance. Pipewhere registers itself with the instance, so there is no app to create first. A Threads account needs a Meta app and an HTTPS address first; see [Connect a Threads account](#connect-a-threads-account).
 
 To add someone to an organization, invite their email address on its page, and send them the invitation's link yourself. Pipewhere sends no email. Whoever opens the link joins as a member after signing in with the invited address, so send it only to them. It expires after 48 hours. Once they have joined, confirm with them outside Pipewhere that it was them, then change their role if they need more.
 
@@ -63,8 +63,8 @@ Web listens on port 3000, Auth on port 3001, and API on port 3002, all on `127.0
 Worker runs each publication when its time comes:
 
 - Every 5 seconds it looks in PostgreSQL for `scheduled` publications whose planned time has passed, and sends up to 100 of them to Restate, oldest first. A failed tick is logged, and the next one tries again.
-- It posts to a connected Mastodon account. A Threads channel cannot publish yet, so its publication becomes `failed`, with the reason `Pipewhere cannot publish to Threads yet.`
-- If the instance no longer accepts Pipewhere's access, the publication fails and the channel shows its access as revoked. Connect the account again, then retry.
+- It posts to a connected Mastodon or Threads account.
+- If the instance or Threads no longer accepts Pipewhere's access, the publication fails and the channel shows its access as revoked. Connect the account again, then retry.
 
 `GET /v1/orgs/{organization_id}/scheduler` shows `last_completed_at` (null until the first successful tick) and `stalled`. A tick counts only when its query and every send succeed, including when no work is due. No completion for 60 seconds means stalled. This is the installation's scheduler status, available to any member or key of the named organization. It does not prove that Restate can execute accepted work; use the overdue publication list as well. Web's publications card warns while the scheduler is stalled.
 
@@ -84,6 +84,25 @@ A token expires after 15 minutes. Exchange the key again for a new one.
 A publication created with a key waits as `awaiting_approval`. It goes out only after a member approves it on the organization's page in Web. Cancelling it there rejects it. A key may create and read publications, and cancel one that still awaits approval. It cannot approve, edit, retry, or resolve them, or cancel one a member scheduled or approved.
 
 Stop the stack with `docker compose down`. Your data stays in Docker volumes; `docker compose down --volumes` deletes it.
+
+## Connect a Threads account
+
+Threads has no way for Pipewhere to register itself, so you create a Meta app and give its id and secret to Pipewhere. Until Meta reviews the app, it can post only for the Threads accounts you add to it as testers. That is enough for your own accounts.
+
+Meta sends the browser back to Web only at an HTTPS address that is not `localhost`. So `WEB_URL` must be such an address, such as a server you host Pipewhere on. A stack at `http://localhost:3000` cannot connect Threads.
+
+1. At <https://developers.facebook.com/apps>, create an app with the use case for the Threads API.
+2. In the use case's permissions, add `threads_basic` and `threads_content_publish`.
+3. In the use case's settings, add `<WEB_URL>/connect/threads` as a redirect callback URL, with your `WEB_URL`, such as `https://app.example.com/connect/threads`.
+4. Under App roles, then Roles, add each account you will post to as a Threads Tester. Then, signed in to that account on threads.com, accept the invitation under Settings, Account, Website permissions.
+5. Set `THREADS_APP_ID` and `THREADS_APP_SECRET` in `.env` to the Threads app id and secret from the use case's settings, then run `docker compose up -d`.
+6. On the organization's page, choose Connect Threads and approve Pipewhere at Threads.
+
+Without the two settings, Connect Threads says the deployment has no Meta app. An account that is not a tester cannot approve the app.
+
+A connected account's access lasts 60 days. Pipewhere does not renew it yet ([#60](https://github.com/lxcid/pipewhere/issues/60)), so connect the account again within 60 days. After that, its publications fail and the channel shows its access as revoked.
+
+Threads allows each account 250 posts in 24 hours, counted across every app and organization that posts for it. A publication past that fails, and its reason names the cap.
 
 ## Connect an agent
 
