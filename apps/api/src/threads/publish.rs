@@ -36,14 +36,12 @@ struct Access {
     user_id: String,
     handle: String,
     access_token: Vec<u8>,
-    expired: bool,
 }
 
 struct Opened {
     user_id: String,
     handle: String,
     token: String,
-    expired: bool,
 }
 
 #[derive(Deserialize)]
@@ -104,15 +102,6 @@ impl Adapter for ThreadsAdapter {
             Ok(access) => access,
             Err(reason) => return Preparation::Refused { reason },
         };
-        if access.expired {
-            self.revoke(&commit.channel_id).await;
-            return Preparation::Refused {
-                reason: format!(
-                    "Pipewhere's access to {} on Threads expired, so nothing was posted. Connect the account again, then retry.",
-                    access.handle
-                ),
-            };
-        }
         match self.prepare_container(commit, &access).await {
             Ok(preparation) => preparation,
             Err(Failure::Revoked) => {
@@ -246,8 +235,7 @@ impl Adapter for ThreadsAdapter {
 impl ThreadsAdapter {
     async fn access(&self, commit: &Commit) -> Result<Opened, String> {
         let access = sqlx::query_as::<_, Access>(
-            "SELECT t.user_id, COALESCE(c.handle, 'the account') AS handle, t.access_token,
-                 t.token_expires_at <= now() AS expired
+            "SELECT t.user_id, COALESCE(c.handle, 'the account') AS handle, t.access_token
              FROM pipewhere.threads_channel t
              JOIN pipewhere.channel c ON c.id = t.channel_id
              WHERE t.channel_id = $1",
@@ -283,7 +271,6 @@ impl ThreadsAdapter {
             user_id: access.user_id,
             handle: access.handle,
             token,
-            expired: access.expired,
         })
     }
 

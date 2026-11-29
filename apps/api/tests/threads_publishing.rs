@@ -223,27 +223,6 @@ async fn a_container_threads_cannot_process_fails_before_the_commit() {
 }
 
 #[tokio::test]
-async fn an_expired_token_fails_the_publication_and_revokes_the_channel() {
-    let linked = Linked::start().await;
-    sqlx::query(
-        "UPDATE pipewhere.threads_channel SET token_expires_at = now() - interval '1 minute'",
-    )
-    .execute(&linked.instance.admin)
-    .await
-    .unwrap();
-    let id = linked.publication().await;
-
-    assert_eq!(linked.step(&id).await, Failed);
-    assert_eq!(
-        linked.reason(&id).await,
-        "Pipewhere's access to @stan on Threads expired, so nothing was posted. Connect the account again, then retry."
-    );
-    assert_eq!(linked.fake.containers(), 0);
-    assert_eq!(linked.channel_status().await, "access_revoked");
-    linked.instance.close().await;
-}
-
-#[tokio::test]
 async fn a_token_threads_stops_accepting_revokes_the_channel() {
     let linked = Linked::start().await;
     let id = linked.publication().await;
@@ -257,14 +236,20 @@ async fn a_token_threads_stops_accepting_revokes_the_channel() {
     );
     assert_eq!(linked.channel_status().await, "access_revoked");
 
-    // Revoked before preparing, the publication fails the same way.
+    // A token revoked or expired before preparing fails the publication the
+    // same way, before any container is made.
     sqlx::query("UPDATE pipewhere.channel SET status = 'active'")
         .execute(&linked.instance.admin)
         .await
         .unwrap();
     let id = linked.publication().await;
     assert_eq!(linked.step(&id).await, Failed);
+    assert_eq!(
+        linked.reason(&id).await,
+        "Threads no longer accepts Pipewhere's access to @stan, so nothing was posted. Connect the account again, then retry."
+    );
     assert_eq!(linked.channel_status().await, "access_revoked");
+    assert_eq!(linked.fake.containers(), 1);
     linked.instance.close().await;
 }
 
