@@ -66,8 +66,8 @@ export function FinishConnection({
         <p className="muted">Loading…</p>
       ) : !session.data ? (
         <p>
-          <a href="/">Sign in</a>, then start connecting the account again from your
-          organization's page.
+          <a href="/">Sign in</a>, then start connecting the account again from your organization's
+          page.
         </p>
       ) : problem ? (
         <p className="error">{problem}</p>
