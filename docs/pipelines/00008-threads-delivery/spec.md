@@ -12,8 +12,6 @@ No business verification is needed for this. An account that is not a tester can
 
 This was found in Meta's Threads API documentation on 2026-11-29. It has not been checked against a live Meta app yet. The operator checks it when they connect their first account.
 
-Proposed: awaiting operator approval.
-
 ### D2 — A `threads_publish` whose outcome is unknown is never sent again
 
 This answers the open question "If `threads_publish` is re-issued with an already-published `creation_id`, does it deduplicate, and can container status settle a timed-out publish?"
@@ -26,8 +24,6 @@ Neither is relied on.
 A person's retry makes a new attempt, with a new container. If the first post exists, the retry posts a second one. That is the case publication contract D4 counts as the failure that cannot be undone, so each ambiguous reason tells the operator to check the account before resolving the publication.
 
 What would overturn this: Meta documenting that a repeated `threads_publish` answers the first post, or that a container's status gives the post's id.
-
-Proposed: awaiting operator approval.
 
 ### D3 — An operator connects Threads through Meta's redirect, with an optional Meta app
 
@@ -50,8 +46,6 @@ Errors reuse Mastodon's codes:
 
 Requests that carry the app's secret or a token in their query are logged without their URL.
 
-Proposed: awaiting operator approval.
-
 ### D4 — A connection is bound to its organization, and reconnecting keeps the channel
 
 These follow [provider delivery D2 and D4](../00004-provider-delivery/spec.md):
@@ -60,8 +54,6 @@ These follow [provider delivery D2 and D4](../00004-provider-delivery/spec.md):
 - A channel links an organization to a Threads profile, keyed by the profile's `user_id`. Connecting a profile the organization already links updates that channel's token and handle and sets it `active`, and answers 200. Its id and history stay. Otherwise API makes a channel and answers 201. Another organization linking the same profile gets its own channel.
 - The handle is `@username`.
 - The 60-day token is sealed under `CREDENTIALS_KEY` with the channel's id, per provider delivery D5, in `threads_channel`, with the time it expires.
-
-Proposed: awaiting operator approval.
 
 ### D5 — The container is made in a preparing step before the commit
 
@@ -124,8 +116,6 @@ What would overturn this:
 - Media, which needs longer processing, per [intent 00005](../00005-media-capabilities/intent.md).
 - A provider whose preparation must judge the channel from Pipewhere's own records before the commit. The binding part would then need a new rule for where that check falls.
 
-Proposed: awaiting operator approval.
-
 ### D6 — How the Threads adapter maps `threads_publish`'s answer
 
 The commit posts the ready container with `creation_id`, the channel's token as a bearer token, and a 30-second limit, per [scheduling and recovery D19](../00003-scheduling-recovery/spec.md). It maps the answer like [provider delivery D8](../00004-provider-delivery/spec.md):
@@ -154,14 +144,10 @@ Not yet checked against Meta:
 
 What would overturn this: a 4xx from `threads_publish` for a post that was published.
 
-Proposed: awaiting operator approval.
-
 ### D7 — A token's expiry is recorded, and refreshing it is #60
 
 `threads_channel.token_expires_at` records when the token stops working: 60 days after connecting. #60, the second slice of this pipeline, reads it to refresh the token before then.
 
 Pipewhere does not refuse an expired token itself. Threads answers code 190 for it, so the publication fails and the channel becomes `access_revoked`, per D6. The reason says to connect the account again. A check of its own would fail a publication before its commit on something other than the channel's status, which [scheduling and recovery D4](../00003-scheduling-recovery/spec.md) rules out. It would also add nothing that Threads' answer does not already give.
 
-Until #60 lands, the operator connects the account again within 60 days. The intent's outcome that "A connected channel's access does not lapse while the channel stays connected" is met only once #60 lands.
-
-Proposed: awaiting operator approval.
+Until #60 lands, the operator connects the account again within 60 days. The Channels card does not show the expiry date in the meantime. The operator chose on 2026-11-29 to leave it to #60, which keeps the access from lapsing. The intent's outcome that "A connected channel's access does not lapse while the channel stays connected" is met only once #60 lands.
