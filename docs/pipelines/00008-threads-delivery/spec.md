@@ -65,6 +65,8 @@ Proposed: awaiting operator approval.
 
 ### D5 — The container is made in a preparing step before the commit
 
+Binding: 00003's #33, and later pipelines that add a check of a channel before its commit.
+
 The intent asks that "Container creation and processing happen before the commit", with `threads_publish` as the commit. So an adapter gets a second method, `prepare`, and a run calls it in the `preparing` state, before the commit claim of [scheduling and recovery D8](../00003-scheduling-recovery/spec.md):
 
 - **`Ready`**: the step goes on to the commit claim, as before.
@@ -92,7 +94,17 @@ Each step stays a `ctx.run` entry named `step`, per [scheduling and recovery D6]
 
 **Every call before the commit refuses on failure**, including a timeout and a 5xx. None of them posts anything. A container made but never published expires after 24 hours. Threads' code 190 also sets the channel `access_revoked`, as in D6.
 
-**[Scheduling and recovery D4](../00003-scheduling-recovery/spec.md)** fails a publication before its commit because of its channel only on the status read at the claim. A preparation's refusals are Threads' answers to calls made for the commit, so they follow D4's rule for a provider call: a request Threads rejected fails with Threads' reason. The preparation makes no judgement of its own about the channel, which is why it does not check the token's expiry itself, per D7. When #33 adds D4's status check, a Threads publication reaches Threads before the commit claim. So that check also belongs before the preparation, or a channel that cannot publish fails with Threads' reason instead of its status. #33 decides where it runs.
+**[Scheduling and recovery D4](../00003-scheduling-recovery/spec.md)** fails a publication before its commit because of its channel only on the status read at the claim. The preparation keeps to it in two ways:
+
+- **Pipewhere's own checks wait for the commit.** When Pipewhere holds no access for the channel, or its token does not open under `CREDENTIALS_KEY`, the preparation answers `Ready` without calling Threads. The commit then refuses after the claim, as Mastodon's does. For the same reason, the preparation does not check the token's expiry, per D7.
+- **Threads' answers follow D4's rule for a provider call.** The preparation's calls are made for the commit, and the intent puts them before it. So a request Threads rejects fails with Threads' reason, and code 190 sets the channel `access_revoked`, as D4 allows for a failure that shows the channel itself is broken.
+
+When #33 adds D4's status check at the claim, a Threads publication has already called Threads in its preparation. A channel that cannot publish would then fail with Threads' reason instead of its status. #33 makes that check before the preparation calls Threads too, such as in the step's read of the unprepared publication.
+
+A later pipeline is in violation if it:
+
+- fails a publication in its preparation on a check of Pipewhere's own about the channel;
+- adds a status check at the claim that a preparation runs ahead of, so a channel that cannot publish reaches the provider.
 
 **Meta's 30 seconds.** Meta's guide recommends waiting about 30 seconds before publishing. Pipewhere waits for the container's status instead. A text container is usually `FINISHED` within 1 or 2 seconds.
 
@@ -117,12 +129,12 @@ The commit posts the ready container with `creation_id`, the channel's token as 
 
 | Answer | Result | Why |
 | --- | --- | --- |
-| 2xx with a post id | `Published` | |
+| 2xx with a post id | `Published` |  |
 | 2xx without a post id, or a body Pipewhere cannot read | `Ambiguous` | A post may exist, and the answer cannot name it. |
 | 4xx with error code 190 | `Refused`, and the channel becomes `access_revoked` | Threads answers 190 for a token that expired or was revoked. |
 | Any other 4xx | `Refused`, with Threads' message | Meta answers 4xx for a request it did not act on. |
 | 5xx | `Ambiguous` | Developers report a 500 for a post that was published. |
-| No answer within 30 seconds | `Ambiguous` | |
+| No answer within 30 seconds | `Ambiguous` |  |
 | No connection made | `Refused` | The request was never sent. |
 | A connection lost after it was made | `Ambiguous` | The request may have arrived. |
 
