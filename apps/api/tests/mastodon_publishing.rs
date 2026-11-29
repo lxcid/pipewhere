@@ -90,6 +90,7 @@ fn commit(channel_id: &str, publication_id: &str) -> Commit {
         body: "Hello from Pipewhere".to_owned(),
         publication_id: publication_id.to_owned(),
         channel_id: channel_id.to_owned(),
+        attempt_id: new_id("publication_attempt"),
     }
 }
 

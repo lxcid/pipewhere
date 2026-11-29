@@ -716,7 +716,7 @@ async fn a_run_held_before_its_commit_continues_on_the_new_code() {
     let id = new_id("publication");
     org.insert_publication(&id, "scheduled", "0 seconds").await;
 
-    // The commit claim reads the channel, and the first step does not, so this
+    // The preparation reads the channel, and the first step does not, so this
     // holds the run between the two.
     let mut lock = org.instance.admin.begin().await.unwrap();
     sqlx::query("LOCK TABLE pipewhere.channel IN ACCESS EXCLUSIVE MODE")
@@ -725,10 +725,10 @@ async fn a_run_held_before_its_commit_continues_on_the_new_code() {
         .unwrap();
 
     poller.send_run(&id).await.unwrap();
-    wait_until("the commit claim waits for the lock", async || {
+    wait_until("the preparation waits for the lock", async || {
         let waiting: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM pg_stat_activity
-             WHERE wait_event_type = 'Lock' AND query LIKE '%publishing%'",
+             WHERE wait_event_type = 'Lock' AND query LIKE '%p.state = ''preparing''%'",
         )
         .fetch_one(&org.instance.admin)
         .await

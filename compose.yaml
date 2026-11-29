@@ -105,6 +105,8 @@ services:
       AUTH_JWKS_URL: http://auth:3001/api/auth/jwks
       WEB_URL: ${WEB_URL:?set WEB_URL in .env}
       CREDENTIALS_KEY: ${CREDENTIALS_KEY:?set CREDENTIALS_KEY in .env}
+      THREADS_APP_ID: ${THREADS_APP_ID:-}
+      THREADS_APP_SECRET: ${THREADS_APP_SECRET:-}
     command: ["api", "migrate"]
     restart: "no"
 

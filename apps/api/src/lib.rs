@@ -17,6 +17,7 @@ use crate::access::{Actor, OrgCaller};
 use crate::credentials::Credentials;
 use crate::error::{ApiError, ErrorBody};
 use crate::mastodon::Mastodon;
+use crate::threads::Threads;
 use crate::tokens::TokenVerifier;
 
 pub mod access;
@@ -30,6 +31,7 @@ pub mod publications;
 pub mod runs;
 pub mod scheduler;
 pub mod settings;
+pub mod threads;
 pub mod tokens;
 
 #[derive(Clone)]
@@ -38,6 +40,7 @@ pub struct AppState {
     pub tokens: Arc<TokenVerifier>,
     pub credentials: Arc<Credentials>,
     pub mastodon: Arc<Mastodon>,
+    pub threads: Arc<Threads>,
     /// Where a browser reaches Web.
     pub web_url: Url,
 }
@@ -83,6 +86,8 @@ fn api() -> OpenApiRouter<AppState> {
         .routes(routes!(channels::get_channel))
         .routes(routes!(mastodon::authorize))
         .routes(routes!(mastodon::connect))
+        .routes(routes!(threads::authorize))
+        .routes(routes!(threads::connect))
         .routes(routes!(contents::create_content))
         .routes(routes!(contents::get_content, contents::update_content))
         .routes(routes!(
@@ -190,6 +195,8 @@ mod tests {
                 "/v1/orgs/{organization_id}/channels",
                 "/v1/orgs/{organization_id}/channels/mastodon",
                 "/v1/orgs/{organization_id}/channels/mastodon/authorizations",
+                "/v1/orgs/{organization_id}/channels/threads",
+                "/v1/orgs/{organization_id}/channels/threads/authorizations",
                 "/v1/orgs/{organization_id}/channels/{channel_id}",
                 "/v1/orgs/{organization_id}/contents",
                 "/v1/orgs/{organization_id}/contents/{content_id}",
@@ -260,6 +267,7 @@ mod tests {
                 "authorization_not_found",
                 "authorization_refused",
                 "instance_unavailable",
+                "threads_not_configured",
                 "auth_unavailable",
                 "internal",
             ])
