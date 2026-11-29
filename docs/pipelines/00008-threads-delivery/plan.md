@@ -27,7 +27,7 @@ The operator chose on 2026-11-29 to ship 00008 as two PRs:
   - a code Threads refuses connects nothing;
   - a code ending in `#_` connects;
   - without a Meta app, both endpoints answer 503 `threads_not_configured`.
-- `cargo test -p pipewhere-api --test threads_publishing`, 15 tests, taking the steps Worker takes:
+- `cargo test -p pipewhere-api --test threads_publishing`, 16 tests, taking the steps Worker takes:
   - one step prepares and the next publishes, with the post's id and permalink;
   - a container that is processing for 2 checks still publishes;
   - a repeated preparing step checks the container it made, and makes no second one;
