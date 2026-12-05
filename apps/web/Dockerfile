@@ -1,7 +1,7 @@
 FROM node:26.10.0-slim AS build
 RUN npm install --global pnpm@11.27.1
 WORKDIR /app
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .pnpmfile.cjs ./
 COPY apps/web/package.json apps/web/
 RUN pnpm install --frozen-lockfile --filter @pipewhere/web
 COPY apps/web apps/web
