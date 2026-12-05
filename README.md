@@ -85,6 +85,21 @@ A publication created with a key waits as `awaiting_approval`. It goes out only 
 
 Stop the stack with `docker compose down`. Your data stays in Docker volumes; `docker compose down --volumes` deletes it.
 
+## Run it as one container
+
+`infra/all-in-one` packages the same services into one image, for hosts that run a single container. It needs no `.env`:
+
+```sh
+docker compose -f infra/all-in-one/compose.yaml up -d --build
+```
+
+Then open <http://localhost:3000>. It uses the same ports as the stack above, so stop one before starting the other.
+
+- **Secrets.** On first start, the container generates each secret and keeps it in its volume, in `/data/secrets.env`. To set one yourself, pass it in the environment, and it wins over the saved value. Back up the volume: without it, Pipewhere cannot read the access it stored for your channels.
+- **Data.** PostgreSQL's and Restate's data live in the same volume. `docker compose -f infra/all-in-one/compose.yaml down --volumes` deletes it.
+- **What runs inside.** process-compose starts PostgreSQL, Restate, Auth, API, Worker, and Web in the order the main stack uses. A failed setup step stops the container, and `docker compose -f infra/all-in-one/compose.yaml logs` shows why.
+- **Threads.** Set `THREADS_APP_ID`, `THREADS_APP_SECRET`, and an HTTPS `WEB_URL` and `AUTH_URL` in the environment, as the next section explains.
+
 ## Connect a Threads account
 
 Threads has no way for Pipewhere to register itself, so you create a Meta app and give its id and secret to Pipewhere. Until Meta reviews the app, it can post only for the Threads accounts you add to it as testers. That is enough for your own accounts.

@@ -1,0 +1,47 @@
+# The whole stack in one container, for hosts that run a single image. It
+# generates its own secrets, so it needs no .env. It uses the same ports as the
+# repository's main stack, so run one or the other:
+#   docker compose -f infra/all-in-one/compose.yaml up --build
+name: pipewhere-all-in-one
+
+services:
+  # The four service images, built only to be copied into the one below.
+  api:
+    build: { context: ../.., dockerfile: apps/api/Dockerfile }
+    profiles: [parts]
+  worker:
+    build: { context: ../.., dockerfile: apps/worker/Dockerfile }
+    profiles: [parts]
+  auth:
+    build: { context: ../.., dockerfile: apps/auth/Dockerfile }
+    profiles: [parts]
+  web:
+    build: { context: ../.., dockerfile: apps/web/Dockerfile }
+    profiles: [parts]
+
+  pipewhere:
+    build:
+      context: ../..
+      dockerfile: infra/all-in-one/Dockerfile
+      additional_contexts:
+        api: service:api
+        worker: service:worker
+        auth: service:auth
+        web: service:web
+    restart: unless-stopped
+    environment:
+      # Empty means the localhost address for each.
+      WEB_URL: ${WEB_URL:-}
+      AUTH_URL: ${AUTH_URL:-}
+      API_URL: ${API_URL:-}
+      THREADS_APP_ID: ${THREADS_APP_ID:-}
+      THREADS_APP_SECRET: ${THREADS_APP_SECRET:-}
+    volumes:
+      - data:/data
+    ports:
+      - 127.0.0.1:3000:3000
+      - 127.0.0.1:3001:3001
+      - 127.0.0.1:3002:3002
+
+volumes:
+  data:
