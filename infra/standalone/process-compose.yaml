@@ -1,0 +1,101 @@
+# The app's order and checks mirror compose.yaml's depends_on. Compose starts
+# this container only once PostgreSQL and Restate are healthy. A one-off step
+# that fails stops the container, as it stops `docker compose up`.
+version: "0.5"
+
+processes:
+  postgres-setup:
+    command: exec sh /opt/pipewhere/postgres-setup.sh
+    availability:
+      restart: exit_on_failure
+
+  auth-migrate:
+    command: DATABASE_URL="postgres://pipewhere_auth:$AUTH_DB_PASSWORD@$POSTGRES_HOST:$POSTGRES_PORT/$POSTGRES_DB" exec node src/migrate.ts
+    working_dir: /opt/pipewhere/auth/apps/auth
+    environment:
+      - NODE_ENV=production
+    depends_on:
+      postgres-setup:
+        condition: process_completed_successfully
+    availability:
+      restart: exit_on_failure
+
+  auth:
+    command: DATABASE_URL="postgres://pipewhere_auth:$AUTH_DB_PASSWORD@$POSTGRES_HOST:$POSTGRES_PORT/$POSTGRES_DB" exec node src/server.ts
+    working_dir: /opt/pipewhere/auth/apps/auth
+    environment:
+      - NODE_ENV=production
+      - PORT=3001
+    depends_on:
+      auth-migrate:
+        condition: process_completed_successfully
+    readiness_probe:
+      http_get:
+        host: 127.0.0.1
+        port: 3001
+        path: /health
+      period_seconds: 2
+      failure_threshold: 30
+    availability:
+      restart: always
+
+  api-migrate:
+    command: DATABASE_URL="postgres://pipewhere_api:$API_DB_PASSWORD@$POSTGRES_HOST:$POSTGRES_PORT/$POSTGRES_DB" exec api migrate
+    depends_on:
+      # API's tables hold foreign keys into auth, so Auth's migrations run first.
+      auth-migrate:
+        condition: process_completed_successfully
+    availability:
+      restart: exit_on_failure
+
+  worker:
+    command: DATABASE_URL="postgres://pipewhere_api:$API_DB_PASSWORD@$POSTGRES_HOST:$POSTGRES_PORT/$POSTGRES_DB" exec worker serve
+    environment:
+      - PORT=9080
+    depends_on:
+      api-migrate:
+        condition: process_completed_successfully
+    readiness_probe:
+      exec:
+        command: worker health
+      period_seconds: 2
+      failure_threshold: 30
+    availability:
+      restart: always
+
+  worker-register:
+    command: exec worker register
+    depends_on:
+      worker:
+        condition: process_healthy
+    availability:
+      restart: exit_on_failure
+
+  api:
+    command: DATABASE_URL="postgres://pipewhere_api:$API_DB_PASSWORD@$POSTGRES_HOST:$POSTGRES_PORT/$POSTGRES_DB" exec api serve
+    environment:
+      - PORT=3002
+      - AUTH_JWKS_URL=http://127.0.0.1:3001/api/auth/jwks
+    depends_on:
+      api-migrate:
+        condition: process_completed_successfully
+      auth:
+        condition: process_healthy
+      worker-register:
+        condition: process_completed_successfully
+    availability:
+      restart: always
+
+  web:
+    command: exec node apps/web/server.js
+    working_dir: /opt/pipewhere/web
+    environment:
+      - NODE_ENV=production
+      - NEXT_TELEMETRY_DISABLED=1
+      - HOSTNAME=0.0.0.0
+      - PORT=3000
+    depends_on:
+      auth:
+        condition: process_started
+    availability:
+      restart: always
