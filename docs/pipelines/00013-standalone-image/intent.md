@@ -2,7 +2,7 @@
 status: in-progress
 ---
 
-# Intent 00013 — Running Pipewhere as one container
+# Intent 00013 — Pipewhere standalone, in one container
 
 ## Problem
 
@@ -10,7 +10,7 @@ Pipewhere runs as Compose services: PostgreSQL, RustFS, Restate, Auth, API, Work
 
 Many hosts run a single image and nothing else, such as Railway templates, Coolify, CasaOS, Umbrel, and Unraid. Pipewhere cannot run on them. OpenPost, a comparable open-source scheduler, ships its self-hosted version as one container.
 
-The operator asked on 2026-12-05 for an all-in-one image, supervised by process-compose.
+The operator asked on 2026-12-05 for a standalone image, supervised by process-compose.
 
 ## Proposed outcome
 

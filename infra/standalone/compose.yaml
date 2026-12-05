@@ -1,8 +1,8 @@
-# The whole stack in one container, for hosts that run a single image. It
-# generates its own secrets, so it needs no .env. It uses the same ports as the
-# repository's main stack, so run one or the other:
-#   docker compose -f infra/all-in-one/compose.yaml up --build
-name: pipewhere-all-in-one
+# Pipewhere standalone: the whole stack in one container, for hosts that run a
+# single image. It generates its own secrets, so it needs no .env. It uses the
+# same ports as the repository's main stack, so run one or the other:
+#   docker compose -f infra/standalone/compose.yaml up --build
+name: pipewhere-standalone
 
 services:
   # The four service images, built only to be copied into the one below.
@@ -22,7 +22,7 @@ services:
   pipewhere:
     build:
       context: ../..
-      dockerfile: infra/all-in-one/Dockerfile
+      dockerfile: infra/standalone/Dockerfile
       additional_contexts:
         api: service:api
         worker: service:worker

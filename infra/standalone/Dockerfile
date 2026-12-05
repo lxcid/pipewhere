@@ -1,6 +1,6 @@
 # One container that runs the whole stack, built from the four service images
 # Compose builds. Compose passes them in as named contexts; see the
-# `all-in-one` service in compose.yaml.
+# `pipewhere` service in infra/standalone/compose.yaml.
 FROM node:26.10.0-slim
 
 ARG TARGETARCH
@@ -39,7 +39,7 @@ COPY --from=api /usr/local/bin/api /usr/local/bin/api
 COPY --from=worker /usr/local/bin/worker /usr/local/bin/worker
 COPY --from=auth /app /opt/pipewhere/auth
 COPY --from=web /app /opt/pipewhere/web
-COPY infra/postgres/setup.sql infra/all-in-one/process-compose.yaml infra/all-in-one/start.sh infra/all-in-one/postgres-setup.sh /opt/pipewhere/
+COPY infra/postgres/setup.sql infra/standalone/process-compose.yaml infra/standalone/start.sh infra/standalone/postgres-setup.sh /opt/pipewhere/
 
 RUN useradd --system --create-home pipewhere \
     && mkdir /data \

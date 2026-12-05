@@ -1,4 +1,4 @@
-# Spec 00013 — Running Pipewhere as one container
+# Spec 00013 — Pipewhere standalone, in one container
 
 ## Decisions
 
@@ -6,15 +6,15 @@
 
 Proposed: awaiting operator approval.
 
-`infra/all-in-one/Dockerfile` copies API's and Worker's binaries, Auth's install, and Web's standalone build out of the images their own Dockerfiles build. Compose passes them in as named build contexts, so the build steps live in one place each. Restate's server binary comes from the image the main stack runs, `restatedev/restate:1.7.13`.
+`infra/standalone/Dockerfile` copies API's and Worker's binaries, Auth's install, and Web's standalone build out of the images their own Dockerfiles build. Compose passes them in as named build contexts, so the build steps live in one place each. Restate's server binary comes from the image the main stack runs, `restatedev/restate:1.7.13`.
 
-`infra/all-in-one/compose.yaml` builds it. It is separate from the main `compose.yaml` because Compose interpolates a whole file before building any service in it, and the main file requires every secret in `.env`. The image's point is that it needs none.
+`infra/standalone/compose.yaml` builds it. It is separate from the main `compose.yaml` because Compose interpolates a whole file before building any service in it, and the main file requires every secret in `.env`. The image's point is that it needs none.
 
 ### D2 — process-compose runs the processes in Compose's order
 
 Proposed: awaiting operator approval.
 
-`infra/all-in-one/process-compose.yaml` mirrors the main `compose.yaml`'s `depends_on`, with the same conditions:
+`infra/standalone/process-compose.yaml` mirrors the main `compose.yaml`'s `depends_on`, with the same conditions:
 
 - PostgreSQL healthy, then its setup, then Auth's migrations, then API's.
 - Restate and Worker healthy, then Worker's registration.
