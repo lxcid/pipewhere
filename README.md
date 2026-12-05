@@ -87,7 +87,7 @@ Stop the stack with `docker compose down`. Your data stays in Docker volumes; `d
 
 ## Run it standalone
 
-The standalone image, in `infra/standalone`, packages the same services into one container, for hosts that run a single image. It needs no `.env`:
+The standalone setup, in `infra/standalone`, runs Auth, API, Worker, and Web in one container, beside PostgreSQL, Restate, and RustFS in their own. It needs no `.env`:
 
 ```sh
 docker compose -f infra/standalone/compose.yaml up -d --build
@@ -95,10 +95,11 @@ docker compose -f infra/standalone/compose.yaml up -d --build
 
 Then open <http://localhost:3000>. It uses the same ports as the stack above, so stop one before starting the other.
 
-- **Secrets.** On first start, the container generates each secret and keeps it in its volume, in `/data/secrets.env`. To set one yourself, pass it in the environment, and it wins over the saved value. Back up the volume: without it, Pipewhere cannot read the access it stored for your channels.
-- **Data.** PostgreSQL's and Restate's data live in the same volume. `docker compose -f infra/standalone/compose.yaml down --volumes` deletes it.
-- **What runs inside.** process-compose starts PostgreSQL, Restate, Auth, API, Worker, and Web in the order the main stack uses. A failed setup step stops the container, and `docker compose -f infra/standalone/compose.yaml logs` shows why.
+- **Secrets.** On first start, a one-off step generates PostgreSQL's password and RustFS's keys into a shared volume, and the app generates its own secrets into its volume, in `/data/secrets.env`. To set one of the app's yourself, pass it in the environment, and it wins over the saved value. Back up the app's volume: without it, Pipewhere cannot read the access it stored for your channels.
+- **Managed services.** The app finds PostgreSQL and Restate through `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `RESTATE_INGRESS_URL`, `RESTATE_ADMIN_URL`, and `WORKER_URL`, the address at which Restate reaches Worker. Set them to use a managed PostgreSQL or Restate instead of the containers.
+- **What runs inside.** process-compose starts Auth, API, Worker, and Web in the order the main stack uses. A failed setup step stops the container, and `docker compose -f infra/standalone/compose.yaml logs app` shows why.
 - **Threads.** Set `THREADS_APP_ID`, `THREADS_APP_SECRET`, and an HTTPS `WEB_URL` and `AUTH_URL` in the environment, as the next section explains.
+- **Removing it.** `docker compose -f infra/standalone/compose.yaml down --volumes` deletes its data and secrets.
 
 ## Connect a Threads account
 
